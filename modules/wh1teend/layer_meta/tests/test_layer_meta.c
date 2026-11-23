@@ -36,6 +36,22 @@ static void eeconfig_init_kb_datablock(void) {
     ++resets;
 }
 
+static uint32_t active_layers = 1u << 6;  // An unrelated user-toggled layer.
+static unsigned layer_changes;
+
+static void layer_on(uint8_t layer) {
+    assert(layer < 8);
+    assert((active_layers & ~(1u << 6)) == 0);  // Previous host layer was turned off first.
+    active_layers |= 1u << layer;
+    ++layer_changes;
+}
+
+static void layer_off(uint8_t layer) {
+    assert(layer < 8 && (active_layers & (1u << layer)) != 0);
+    active_layers &= ~(1u << layer);
+    ++layer_changes;
+}
+
 #include "../layer_meta.c"
 #include "../../via_custom_values.c"
 
@@ -54,7 +70,7 @@ static void reject(uint8_t length, uint8_t cmd, uint8_t channel, uint8_t id, uin
 
 static void check_info(uint8_t count) {
     const uint8_t req[32]  = {8, 0, 0x74};
-    const uint8_t want[32] = {8, 0, 0x74, 1, 8, count, 16};
+    const uint8_t want[32] = {8, 0, 0x74, 2, 8, count, 16};
     check_reply(32, req, want);
 }
 
@@ -66,6 +82,19 @@ static void check_name(uint8_t layer, uint8_t len, const uint8_t *name) {
         memcpy(want + 5, name, len);
     }
     check_reply(32, req, want);
+}
+
+static void check_host_layer(uint8_t layer, unsigned changes) {
+    const uint8_t req[32]  = {8, 0, 0x77, [31] = 0xad};
+    const uint8_t want[32] = {8, 0, 0x77, layer, [31] = 0xad};
+    check_reply(32, req, want);
+    assert(layer_changes == changes);
+    assert(active_layers == ((1u << 6) | (layer == 0xff ? 0u : 1u << layer)));
+}
+
+static void set_host_layer_request(uint8_t layer) {
+    const uint8_t req[32] = {7, 0, 0x77, layer, [31] = 0xad};
+    check_reply(32, req, req);
 }
 
 int main(void) {
@@ -131,5 +160,31 @@ int main(void) {
     keyboard_post_init_layer_meta();
     assert(writes == 7 && resets == 3);
     check_info(8);
-    puts("Layer metadata: header, INFO, name and count validation, and isolated dispatch passed");
+
+    check_host_layer(0xff, 0);
+    set_host_layer_request(0);
+    check_host_layer(0, 1);
+    set_host_layer_request(0);
+    check_host_layer(0, 1);
+    set_host_layer_request(7);
+    check_host_layer(7, 3);
+    reject(32, 7, 0, 0x77, 8, 0);
+    check_host_layer(7, 3);
+    set_host_layer_request(0xff);
+    check_host_layer(0xff, 4);
+    set_host_layer_request(0xff);
+    check_host_layer(0xff, 4);
+
+    check_reply(32, count, count);  // Only layer 0 remains visible.
+    reject(32, 7, 0, 0x77, 1, 0);
+    reject(32, 9, 0, 0x77, 0, 0);
+    check_host_layer(0xff, 4);
+    set_host_layer_request(0);
+    check_host_layer(0, 5);
+    suspend_power_down_layer_meta();
+    check_host_layer(0xff, 6);
+    suspend_power_down_layer_meta();
+    check_host_layer(0xff, 6);
+    assert(writes == 8 && resets == 3);  // Host commands and suspend never touch EEPROM.
+    puts("Layer metadata: storage, INFO v2, NAME, COUNT, HOST_LAYER and suspend passed");
 }

@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "action_layer.h"
 #include "community_modules.h"
 #include "dynamic_keymap.h"
 #include "eeconfig.h"
@@ -11,11 +12,14 @@
 ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(1, 0, 0);
 
 enum {
-    LAYER_META_VERSION = 1,
-    LAYER_NAME_MAX     = 16,
-    LAYER_META_INFO    = 0x74,
-    LAYER_META_NAME    = 0x75,
-    LAYER_META_COUNT   = 0x76,
+    LAYER_META_STORAGE_VERSION  = 1,
+    LAYER_META_PROTOCOL_VERSION = 2,
+    LAYER_NAME_MAX              = 16,
+    LAYER_META_INFO             = 0x74,
+    LAYER_META_NAME             = 0x75,
+    LAYER_META_COUNT            = 0x76,
+    LAYER_META_HOST_LAYER       = 0x77,
+    HOST_LAYER_NONE             = 0xFF,
 };
 
 typedef struct {
@@ -28,7 +32,8 @@ typedef struct {
     uint8_t utf8[LAYER_NAME_MAX];
 } layer_name_t;
 
-static const layer_meta_header_t default_header = {{'L', 'M', LAYER_META_VERSION}, DYNAMIC_KEYMAP_LAYER_COUNT};
+static const layer_meta_header_t default_header = {{'L', 'M', LAYER_META_STORAGE_VERSION}, DYNAMIC_KEYMAP_LAYER_COUNT};
+static uint8_t                   host_layer     = HOST_LAYER_NONE;
 
 _Static_assert(sizeof(layer_meta_header_t) == 4 && sizeof(layer_name_t) == 17, "Unexpected layer metadata layout");
 _Static_assert(EECONFIG_KB_DATA_SIZE == sizeof(layer_meta_header_t) + DYNAMIC_KEYMAP_LAYER_COUNT * sizeof(layer_name_t), "Layer metadata must fill the keyboard datablock");
@@ -36,6 +41,29 @@ _Static_assert(DYNAMIC_KEYMAP_LAYER_COUNT >= 1 && DYNAMIC_KEYMAP_LAYER_COUNT <= 
 
 static bool valid_layer_count(uint8_t count) {
     return count >= 1 && count <= DYNAMIC_KEYMAP_LAYER_COUNT;
+}
+
+static uint8_t visible_layer_count(void) {
+    uint8_t count;
+    eeconfig_read_kb_datablock(&count, offsetof(layer_meta_header_t, visible_count), sizeof(count));
+    return count;
+}
+
+static void set_host_layer(uint8_t layer) {
+    if (layer == host_layer) {
+        return;
+    }
+    if (host_layer != HOST_LAYER_NONE) {
+        layer_off(host_layer);
+    }
+    host_layer = layer;
+    if (host_layer != HOST_LAYER_NONE) {
+        layer_on(host_layer);
+    }
+}
+
+void suspend_power_down_layer_meta(void) {
+    set_host_layer(HOST_LAYER_NONE);
 }
 
 void keyboard_post_init_layer_meta(void) {
@@ -51,9 +79,9 @@ bool layer_meta_via_custom_value(uint8_t *data) {
     switch (data[2]) {
         case LAYER_META_INFO:
             if (data[0] == id_custom_get_value) {
-                data[3] = LAYER_META_VERSION;
+                data[3] = LAYER_META_PROTOCOL_VERSION;
                 data[4] = DYNAMIC_KEYMAP_LAYER_COUNT;
-                eeconfig_read_kb_datablock(data + 5, offsetof(layer_meta_header_t, visible_count), 1);
+                data[5] = visible_layer_count();
                 data[6] = LAYER_NAME_MAX;
                 return true;
             }
@@ -88,6 +116,19 @@ bool layer_meta_via_custom_value(uint8_t *data) {
             if (data[0] == id_custom_set_value && valid_layer_count(data[3])) {
                 eeconfig_update_kb_datablock(data + 3, offsetof(layer_meta_header_t, visible_count), 1);
                 return true;
+            }
+            break;
+        case LAYER_META_HOST_LAYER:
+            if (data[0] == id_custom_get_value) {
+                data[3] = host_layer;
+                return true;
+            }
+            if (data[0] == id_custom_set_value) {
+                uint8_t layer = data[3];
+                if (layer == HOST_LAYER_NONE || (layer < DYNAMIC_KEYMAP_LAYER_COUNT && layer < visible_layer_count())) {
+                    set_host_layer(layer);
+                    return true;
+                }
             }
             break;
     }
