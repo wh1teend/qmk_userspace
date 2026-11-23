@@ -1,0 +1,7 @@
+{
+    "modules": [
+        "bastardkb/bk_pointing_device",
+        "bastardkb/argos",
+        "wh1teend/text_slots"
+    ]
+}
