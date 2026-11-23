@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(major, minor, patch) _Static_assert(major == 1, "Unexpected module API")
+#define ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(major, minor, patch) _Static_assert(major == 1 && minor == 1, "Unexpected module API")
 #define DYNAMIC_KEYMAP_LAYER_COUNT 8
 #define RAW_EPSIZE 32
 #define COMMUNITY_MODULE_LAYER_META_ENABLE
@@ -36,19 +36,15 @@ static void eeconfig_init_kb_datablock(void) {
     ++resets;
 }
 
-static uint32_t active_layers = 1u << 6;  // An unrelated user-toggled layer.
+typedef uint8_t layer_state_t;
+static layer_state_t layer_state;
 static unsigned layer_changes;
 
-static void layer_on(uint8_t layer) {
-    assert(layer < 8);
-    assert((active_layers & ~(1u << 6)) == 0);  // Previous host layer was turned off first.
-    active_layers |= 1u << layer;
-    ++layer_changes;
-}
+layer_state_t layer_state_set_layer_meta(layer_state_t state);
 
-static void layer_off(uint8_t layer) {
-    assert(layer < 8 && (active_layers & (1u << layer)) != 0);
-    active_layers &= ~(1u << layer);
+// QMK's layer mutation entry point, including the module hook.
+static void layer_state_set(layer_state_t state) {
+    layer_state = layer_state_set_layer_meta(state);
     ++layer_changes;
 }
 
@@ -84,12 +80,11 @@ static void check_name(uint8_t layer, uint8_t len, const uint8_t *name) {
     check_reply(32, req, want);
 }
 
-static void check_host_layer(uint8_t layer, unsigned changes) {
+static void check_host_layer(uint8_t layer, layer_state_t expected_layers) {
     const uint8_t req[32]  = {8, 0, 0x77, [31] = 0xad};
     const uint8_t want[32] = {8, 0, 0x77, layer, [31] = 0xad};
     check_reply(32, req, want);
-    assert(layer_changes == changes);
-    assert(active_layers == ((1u << 6) | (layer == 0xff ? 0u : 1u << layer)));
+    assert(layer_state == expected_layers);
 }
 
 static void set_host_layer_request(uint8_t layer) {
@@ -161,30 +156,56 @@ int main(void) {
     assert(writes == 7 && resets == 3);
     check_info(8);
 
-    check_host_layer(0xff, 0);
+    layer_state_set(1u << 6);  // An unrelated manually toggled layer.
+    check_host_layer(0xff, 0x40);
     set_host_layer_request(0);
-    check_host_layer(0, 1);
+    check_host_layer(0, 0x41);
+    unsigned changes = layer_changes;
     set_host_layer_request(0);
-    check_host_layer(0, 1);
+    assert(layer_changes == changes);
     set_host_layer_request(7);
-    check_host_layer(7, 3);
+    check_host_layer(7, 0xc0);
     reject(32, 7, 0, 0x77, 8, 0);
-    check_host_layer(7, 3);
+    check_host_layer(7, 0xc0);
     set_host_layer_request(0xff);
-    check_host_layer(0xff, 4);
+    check_host_layer(0xff, 0x40);
+    changes = layer_changes;
     set_host_layer_request(0xff);
-    check_host_layer(0xff, 4);
+    assert(layer_changes == changes);
+
+    layer_state_set(layer_state | (1u << 3));  // Manual on first.
+    set_host_layer_request(3);
+    check_host_layer(3, 0x48);
+    set_host_layer_request(0xff);
+    check_host_layer(0xff, 0x48);
+    layer_state_set(layer_state & ~(1u << 3));
+
+    set_host_layer_request(3);
+    layer_state_set(layer_state | (1u << 3));  // MO(3) press: layer_on.
+    check_host_layer(3, 0x48);
+    layer_state_set(layer_state & ~(1u << 3));  // MO(3) release: layer_off.
+    check_host_layer(3, 0x48);
+
+    layer_state_set(layer_state ^ (1u << 3));  // TG(3): host overlay survives.
+    check_host_layer(3, 0x48);
+    layer_state_set(layer_state ^ (1u << 2));  // TG(2): independent manual bit.
+    check_host_layer(3, 0x4c);
+    layer_state_set(1u << 5);  // TO(5): replaces manual state only.
+    check_host_layer(3, 0x28);
+    set_host_layer_request(0xff);
+    check_host_layer(0xff, 0x20);
 
     check_reply(32, count, count);  // Only layer 0 remains visible.
     reject(32, 7, 0, 0x77, 1, 0);
     reject(32, 9, 0, 0x77, 0, 0);
-    check_host_layer(0xff, 4);
+    check_host_layer(0xff, 0x20);
     set_host_layer_request(0);
-    check_host_layer(0, 5);
+    check_host_layer(0, 0x21);
     suspend_power_down_layer_meta();
-    check_host_layer(0xff, 6);
+    check_host_layer(0xff, 0x20);
+    changes = layer_changes;
     suspend_power_down_layer_meta();
-    check_host_layer(0xff, 6);
+    assert(layer_changes == changes);
     assert(writes == 8 && resets == 3);  // Host commands and suspend never touch EEPROM.
     puts("Layer metadata: storage, INFO v2, NAME, COUNT, HOST_LAYER and suspend passed");
 }

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <limits.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -9,7 +10,7 @@
 #include "via.h"
 #include "../via_custom_values.h"
 
-ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(1, 0, 0);
+ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(1, 1, 0);
 
 enum {
     LAYER_META_STORAGE_VERSION  = 1,
@@ -34,10 +35,11 @@ typedef struct {
 
 static const layer_meta_header_t default_header = {{'L', 'M', LAYER_META_STORAGE_VERSION}, DYNAMIC_KEYMAP_LAYER_COUNT};
 static uint8_t                   host_layer     = HOST_LAYER_NONE;
+static layer_state_t             manual_state;
 
 _Static_assert(sizeof(layer_meta_header_t) == 4 && sizeof(layer_name_t) == 17, "Unexpected layer metadata layout");
 _Static_assert(EECONFIG_KB_DATA_SIZE == sizeof(layer_meta_header_t) + DYNAMIC_KEYMAP_LAYER_COUNT * sizeof(layer_name_t), "Layer metadata must fill the keyboard datablock");
-_Static_assert(DYNAMIC_KEYMAP_LAYER_COUNT >= 1 && DYNAMIC_KEYMAP_LAYER_COUNT <= UINT8_MAX, "Layer count must fit in the metadata header");
+_Static_assert(DYNAMIC_KEYMAP_LAYER_COUNT >= 1 && DYNAMIC_KEYMAP_LAYER_COUNT <= sizeof(layer_state_t) * CHAR_BIT, "Host layers must fit in the layer state");
 
 static bool valid_layer_count(uint8_t count) {
     return count >= 1 && count <= DYNAMIC_KEYMAP_LAYER_COUNT;
@@ -49,16 +51,20 @@ static uint8_t visible_layer_count(void) {
     return count;
 }
 
+layer_state_t layer_state_set_layer_meta(layer_state_t state) {
+    layer_state_t host_bit = host_layer == HOST_LAYER_NONE ? 0 : (layer_state_t)1 << host_layer;
+    // QMK passes the result of operations on the combined mask, not the operation.
+    // A cleared host bit clears its manual bit; a still-set host bit cannot prove
+    // a manual activation (e.g. MO/TG/TO of the host's exact layer).
+    manual_state = state & (~host_bit | manual_state);
+    // TO replaces the manual layer state but leaves the host overlay in place.
+    return manual_state | host_bit;
+}
+
 static void set_host_layer(uint8_t layer) {
-    if (layer == host_layer) {
-        return;
-    }
-    if (host_layer != HOST_LAYER_NONE) {
-        layer_off(host_layer);
-    }
-    host_layer = layer;
-    if (host_layer != HOST_LAYER_NONE) {
-        layer_on(host_layer);
+    if (layer != host_layer) {
+        host_layer = layer;
+        layer_state_set(manual_state);
     }
 }
 
