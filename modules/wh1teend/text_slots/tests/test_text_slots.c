@@ -51,6 +51,8 @@ static void raw_hid_send(uint8_t *data, uint8_t len) {
 }
 
 #include "../text_slots.c"
+#define COMMUNITY_MODULE_TEXT_SLOTS_ENABLE
+#include "../../via_custom_values.c"
 
 static uint8_t packet[32];
 

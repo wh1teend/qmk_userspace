@@ -11,6 +11,7 @@
 #include "raw_hid.h"
 #include "usb_descriptor.h"
 #include "via.h"
+#include "../via_custom_values.h"
 
 #ifdef ENCODER_MAP_ENABLE
 #    include "encoder.h"
@@ -111,19 +112,12 @@ static void read_chunk(uint8_t *payload, uint32_t address, uint8_t offset, uint8
     }
 }
 
-void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
-    if (length == 0) {
-        return;
-    }
-    if (length != PACKET_LEN || data[1] != id_custom_channel) {
-        data[0] = id_unhandled;
-        return;
-    }
+bool text_slots_via_custom_value(uint8_t *data) {
     if (data[2] == SLOT_INFO && data[0] == id_custom_get_value) {
         data[3] = SLOT_VERSION;
         data[4] = SLOT_COUNT;
         data[5] = SLOT_MAX_LEN;
-        return;
+        return true;
     }
 
     uint8_t slot   = data[3];
@@ -135,7 +129,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             if (len <= SLOT_MAX_LEN && offset <= len) {
                 data[5] = len;
                 read_chunk(data + PAYLOAD_AT, address, offset, chunk_length(len - offset));
-                return;
+                return true;
             }
         } else if (data[2] == SLOT_WRITE && data[0] == id_custom_set_value) {
             uint8_t len = data[5];
@@ -152,11 +146,11 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                     eeconfig_update_user_datablock(&staged, record_offset(slot), sizeof(staged));
                     next_offset = 0;
                 }
-                return;
+                return true;
             }
         }
     }
-    data[0] = id_unhandled;
+    return false;
 }
 
 bool process_record_text_slots(uint16_t keycode, keyrecord_t *record) {
