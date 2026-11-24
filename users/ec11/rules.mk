@@ -5,3 +5,14 @@
 # physical key chord.
 SECURE_ENABLE = yes
 SRC += secure_toggle.c
+
+# The RP2040 bootloader source defines a strong ROM reset routine. Select
+# QMK's custom hooks instead, and emit only the signed updater's app payload.
+BOOTLOADER = custom
+MCU_LDSCRIPT = RP2040_BKBOOT_APP
+override LDSCRIPT := $(USER_PATH)/$(MCU_LDSCRIPT).ld
+LDFLAGS += -L$(TOP_DIR)/platforms/chibios/boards/common/ld
+FIRMWARE_FORMAT = bin
+SRC += bkboot.c
+OPT_DEFS += -DBKBOOT_ENABLE
+DEFERRED_EXEC_ENABLE = yes
