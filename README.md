@@ -3,3 +3,71 @@
 This is the QMK Userspace for the Bastard Keyboards keymaps.
 
 You can read how to compile your own keymap on the official docs here: [https://docs.bastardkb.com/fw/compile-firmware.html](https://docs.bastardkb.com/fw/compile-firmware.html).
+
+## Signed ec11 firmware (RP2040)
+
+The `ec11` builds for Charybdis 3x6 and 3x5 `splinktegrated_rev1` are **bkboot apps**,
+not standalone UF2s. The app starts at `0x10010000`, occupies at most 192 KiB,
+and uses the installed bootloader's stage 2. Its signed header is provisioned
+at `0x10040000`. Argos retains its existing 256 KiB of settings storage starting
+at `0x101C0000`.
+
+### Build and verify
+
+From this userspace, use the pinned BastardKB QMK checkout (or an isolated copy
+of it). The temporary QMK CLI config keeps the global settings untouched:
+
+```sh
+qmk_cli_config=$(mktemp)
+qmk --config-file "$qmk_cli_config" config "user.qmk_home=$QMK_BUILD_CHECKOUT"
+export QMK_USERSPACE="$PWD"
+for size in 3x6 3x5; do
+    qmk --config-file "$qmk_cli_config" compile \
+        -kb "bastardkb/charybdis/$size/splinktegrated_rev1" -km ec11 \
+        -j 1 -e "BUILD_DIR=$PWD/.build"
+done
+rm "$qmk_cli_config"
+sh scripts/audit-bkboot-elf.sh .build/*_ec11.elf
+node --test scripts/*.test.mjs
+```
+
+Set `QMK_BUILD_CHECKOUT` to the absolute QMK path and have the ARM GCC and
+binutils toolchain on `PATH`. The audit checks the relocated vectors, watchdog
+scratch handoff, absence of the ROM USB BOOT lookup, and that QMK's boot key,
+Bootmagic and VIA updater command all call the custom hook. Double-tap reset is
+disabled; physical BOOT remains available for recovery. This is a signed update
+path, not hardware secure boot.
+
+### Provision and sign
+
+For an owner's key, `openssl genpkey -algorithm ed25519` produces an Ed25519
+PKCS#8 PEM. Send its output directly into your secret manager's secure import
+flow; do not print the key, redirect it to a file, or commit it. Build bkboot
+with the matching raw 32-byte public key and exact board ID. Start update
+versions at 1 and increase them for each release.
+
+```sh
+board=bastardkb/charybdis/3x6/splinktegrated_rev1:ec11
+BKBOOT_SIGNING_KEY='op://<vault>/<item>/<PEM-field>' op run -- \
+    node scripts/sign-firmware.mjs \
+    .build/bastardkb_charybdis_3x6_splinktegrated_rev1_ec11.bin update.bkfw "$board" any 1
+node scripts/combine-firmware.mjs path/to/bkboot.uf2 update.bkfw first-install.uf2
+```
+
+Use the matching board ID and binary for 3x5. The signing tool expects the PEM
+in `BKBOOT_SIGNING_KEY`; only the signed package is written. The combined UF2
+installs bootloader, app and signed header via physical BOOT. Subsequent signed
+updates use only the `.bkfw` through the configurator.
+
+For local integration verification, with CMake and an initialized Pico SDK
+1.5.1 on hand:
+
+```sh
+node scripts/build-dev-artifacts.mjs "$BKBOOT_CHECKOUT" "$PICO_SDK_PATH"
+```
+
+This creates one throwaway key in memory and writes separately provisioned
+bootloader, `.bkfw`, and combined UF2 files for both boards under `dist-dev/`,
+along with the test public key for independent verification.
+**Never distribute DEV artifacts.** The DEV private key is discarded when the
+script exits, so another run's key and bootloaders cannot verify those packages.
