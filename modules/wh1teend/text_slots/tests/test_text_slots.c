@@ -54,6 +54,7 @@ static void raw_hid_send(uint8_t *data, uint8_t len) {
 #include "../text_slots.c"
 #define COMMUNITY_MODULE_TEXT_SLOTS_ENABLE
 #include "../../via_custom_values.c"
+#include "../../hid_events.c"
 
 static void check_reply(uint8_t len, const uint8_t req[32], const uint8_t want[32]) {
     uint8_t packet[32];

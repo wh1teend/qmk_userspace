@@ -21,6 +21,16 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             return;
         }
 #endif
+#ifdef COMMUNITY_MODULE_TAP_HOLD_ENABLE
+        if (tap_hold_via_custom_value(data)) {
+            return;
+        }
+#endif
+#ifdef COMMUNITY_MODULE_OS_PROFILE_ENABLE
+        if (os_profile_via_custom_value(data)) {
+            return;
+        }
+#endif
     }
     data[0] = id_unhandled;
 }

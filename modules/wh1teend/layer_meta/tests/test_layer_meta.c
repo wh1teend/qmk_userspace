@@ -16,7 +16,6 @@ enum { id_custom_set_value = 0x07, id_custom_get_value = 0x08, id_custom_channel
 
 static uint8_t eeprom[EECONFIG_KB_DATA_SIZE];
 static unsigned writes;
-static unsigned resets;
 
 static uint32_t eeconfig_read_kb_datablock(void *data, uint32_t offset, uint32_t len) {
     assert(offset + len <= sizeof(eeprom));
@@ -31,13 +30,47 @@ static uint32_t eeconfig_update_kb_datablock(const void *data, uint32_t offset, 
     return len;
 }
 
-static void eeconfig_init_kb_datablock(void) {
-    memset(eeprom, 0, sizeof(eeprom));
-    ++resets;
-}
-
 typedef uint32_t layer_state_t;
 static layer_state_t layer_state;
+static layer_state_t default_layer_state;
+static uint32_t now_ms;
+static unsigned sends;
+static unsigned queued_text;
+static uint8_t last_event[32];
+
+static uint32_t timer_read32(void) {
+    return now_ms;
+}
+
+static uint8_t get_highest_layer(layer_state_t state) {
+    uint8_t layer = 0;
+    while (state >>= 1) {
+        ++layer;
+    }
+    return layer;
+}
+
+static void raw_hid_send(uint8_t *data, uint8_t len) {
+    assert(len == 32);
+    memcpy(last_event, data, len);
+    ++sends;
+}
+
+bool text_slots_next_event(uint8_t packet[32]) {
+    if (queued_text == 0) {
+        return false;
+    }
+    --queued_text;
+    memset(packet, 0, 32);
+    packet[0] = 0xA7;
+    packet[1] = 'U';
+    return true;
+}
+
+bool text_slots_via_custom_value(uint8_t *data) {
+    (void)data;
+    return false;
+}
 static unsigned layer_changes;
 
 layer_state_t layer_state_set_layer_meta(layer_state_t state);
@@ -49,6 +82,8 @@ static void layer_state_set(layer_state_t state) {
 }
 
 #include "../layer_meta.c"
+#define COMMUNITY_MODULE_TEXT_SLOTS_ENABLE
+#include "../../hid_events.c"
 #include "../../via_custom_values.c"
 
 static void check_reply(uint8_t length, const uint8_t request[32], const uint8_t expected[32]) {
@@ -66,7 +101,7 @@ static void reject(uint8_t length, uint8_t cmd, uint8_t channel, uint8_t id, uin
 
 static void check_info(uint8_t count) {
     const uint8_t req[32]  = {8, 0, 0x74};
-    const uint8_t want[32] = {8, 0, 0x74, 3, 32, count, 24};
+    const uint8_t want[32] = {8, 0, 0x74, 4, 32, count, 24};
     check_reply(32, req, want);
 }
 
@@ -97,7 +132,7 @@ int main(void) {
     memset(eeprom, 0xac, sizeof(eeprom));
     keyboard_post_init_layer_meta();
     assert(memcmp(eeprom, "LM\x02\x20", 4) == 0);
-    assert(writes == 1 && resets == 1);
+    assert(writes == 33);
     for (uint8_t layer = 0; layer < 32; ++layer) {
         check_name(layer, 0, NULL);
     }
@@ -105,16 +140,16 @@ int main(void) {
 
     const uint8_t count[32] = {7, 0, 0x76, 1, [31] = 0xac};
     check_reply(32, count, count);
-    assert(writes == 2 && eeprom[3] == 1);
+    assert(writes == 34 && eeprom[3] == 1);
     check_info(1);
 
     const uint8_t name[32] = {7, 0, 0x75, 31, 24, 0xe2, 0x82, 0xac, ' ', 0, 't', 'e', 'x', 't', ' ', 'l', 'a', 'y', 'e', 'r', '!', '1', '2', '3', '4', '5', '6', '7', '8', [31] = 0xbd};
     check_reply(32, name, name);
-    assert(writes == 3 && memcmp(eeprom + 779, name + 4, 25) == 0);
+    assert(writes == 35 && memcmp(eeprom + 779, name + 4, 25) == 0);
     check_name(31, 24, name + 5);
     check_name(0, 0, NULL);
     keyboard_post_init_layer_meta();
-    assert(writes == 3 && resets == 1);
+    assert(writes == 35);
     check_info(1);
     check_name(31, 24, name + 5);
 
@@ -130,7 +165,7 @@ int main(void) {
     reject(31, 8, 0, 0x74, 0, 0);
     reject(1, 8, 0, 0x74, 0, 0);
     reject(0, 8, 0, 0x74, 0, 0);
-    assert(writes == 3);
+    assert(writes == 35);
     check_info(1);
     check_name(31, 24, name + 5);
 
@@ -148,12 +183,12 @@ int main(void) {
     reject(32, 8, 0, 0x75, 31, 0);
     eeprom[3] = 0;
     keyboard_post_init_layer_meta();
-    assert(writes == 6 && resets == 2);
+    assert(writes == 70);
     check_info(32);
     check_name(31, 0, NULL);
     eeprom[2] = 1;
     keyboard_post_init_layer_meta();
-    assert(writes == 7 && resets == 3);
+    assert(writes == 103);
     check_info(32);
 
     layer_state_set(1u << 6);  // An unrelated manually toggled layer.
@@ -206,6 +241,49 @@ int main(void) {
     changes = layer_changes;
     suspend_power_down_layer_meta();
     assert(layer_changes == changes);
-    assert(writes == 8 && resets == 3);  // Host commands and suspend never touch EEPROM.
-    puts("Layer metadata: storage, INFO v3, 24-byte names and 32-layer HOST_LAYER passed");
+    assert(writes == 104);  // Host-layer commands and suspend never touch EEPROM.
+
+    const uint8_t on[32] = {7, 0, 0x73, 1};
+    const uint8_t off[32] = {7, 0, 0x73, 0};
+    reject(32, 7, 0, 0x73, 2, 0);
+    reject(32, 8, 0, 0x73, 1, 0);
+    housekeeping_task_layer_meta();
+    assert(sends == 0);
+    default_layer_state = 0x40000000u;
+    check_reply(32, on, on);
+    queued_text = 2;
+    housekeeping_task_layer_meta();
+    const uint8_t initial[32] = {0xa7, 'L', 0, 0x20, 0, 0, 0, 0, 0, 0, 0x40, 30};
+    assert(sends == 1 && memcmp(last_event, initial, 32) == 0);
+    check_reply(32, on, on);
+    layer_state_set(1u << 10);
+    now_ms = 19;
+    housekeeping_task_layer_meta();
+    assert(sends == 2 && last_event[1] == 'U');
+    layer_state_set(1u << 31);
+    now_ms = 20;
+    housekeeping_task_layer_meta();
+    const uint8_t newest[32] = {0xa7, 'L', 1, 0, 0, 0, 0x80, 0, 0, 0, 0x40, 31};
+    assert(sends == 3 && memcmp(last_event, newest, 32) == 0);
+    housekeeping_task_layer_meta();
+    assert(sends == 4 && last_event[1] == 'U');
+    now_ms = 40;
+    housekeeping_task_layer_meta();
+    assert(sends == 4);
+    default_layer_state = 1;
+    housekeeping_task_layer_meta();
+    assert(sends == 5 && last_event[2] == 2 && last_event[7] == 1);
+    check_reply(32, off, off);
+    now_ms = 60;
+    housekeeping_task_layer_meta();
+    assert(sends == 5);
+    check_reply(32, on, on);
+    housekeeping_task_layer_meta();
+    assert(sends == 6 && last_event[2] == 3);
+    suspend_power_down_layer_meta();
+    layer_state_set(0);
+    now_ms = 80;
+    housekeeping_task_layer_meta();
+    assert(sends == 6 && writes == 104);
+    puts("Layer metadata: v4 subscription, pacing, HID arbitration, and preserved host-layer behavior passed");
 }

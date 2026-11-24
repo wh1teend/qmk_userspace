@@ -7,7 +7,7 @@ stubs=$(mktemp -d)
 trap 'rm -rf "$stubs"' EXIT
 
 # The test translation unit supplies the QMK APIs used by the module and dispatcher.
-for header in action_layer.h community_modules.h dynamic_keymap.h eeconfig.h usb_descriptor.h via.h; do
+for header in action_layer.h community_modules.h dynamic_keymap.h eeconfig.h raw_hid.h timer.h usb_descriptor.h via.h; do
     touch "$stubs/$header"
 done
 

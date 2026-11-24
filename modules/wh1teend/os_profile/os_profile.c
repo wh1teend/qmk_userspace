@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include <string.h>
+
+#include "action_layer.h"
+#include "community_modules.h"
+#include "eeconfig.h"
+#include "keyboard.h"
+#include "keycode_config.h"
+#include "os_detection.h"
+#include "via.h"
+#include "../via_custom_values.h"
+
+ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(1, 0, 0);
+
+enum {
+    INFO = 0x7C, PROFILE = 0x7D, REAPPLY = 0x7E,
+    VERSION = 1, OS_COUNT = 5, KEEP_LAYER = 0xFF,
+    BASE = WH1TEEND_LAYER_META_BYTES + WH1TEEND_TAP_HOLD_BYTES,
+};
+
+typedef struct {
+    uint8_t enabled;
+    uint8_t swap;
+    uint8_t layer;
+} os_profile_t;
+
+typedef struct {
+    uint8_t      version;
+    os_profile_t profiles[OS_COUNT];
+} os_storage_t;
+
+static os_storage_t storage;
+static os_variant_t os;
+static bool applied;
+static bool remap;
+static bool remapped;
+static bool default_overridden;
+static layer_state_t saved_default;
+#ifdef MAGIC_ENABLE
+static bool processing_magic;
+#endif
+
+_Static_assert(OS_UNSURE == 0 && OS_LINUX == 1 && OS_WINDOWS == 2 && OS_MACOS == 3 && OS_IOS == 4, "OS profile wire IDs changed");
+_Static_assert(sizeof(os_profile_t) == 3 && sizeof(storage) == WH1TEEND_OS_PROFILE_BYTES && BASE + sizeof(storage) == EECONFIG_KB_DATA_SIZE, "OS profiles exceed keyboard EEPROM");
+
+static bool valid_profile(os_profile_t profile) {
+    return profile.enabled <= 1 && profile.swap <= 1 && (profile.layer == KEEP_LAYER || profile.layer < DYNAMIC_KEYMAP_LAYER_COUNT);
+}
+
+void keyboard_post_init_os_profile(void) {
+    eeconfig_read_kb_datablock(&storage, BASE, sizeof(storage));
+    if (storage.version != VERSION) {
+        storage = (os_storage_t){.version = VERSION};
+        for (unsigned i = 0; i < OS_COUNT; ++i) {
+            storage.profiles[i].layer = KEEP_LAYER;
+        }
+        eeconfig_update_kb_datablock(&storage, BASE, sizeof(storage));
+    } else {
+        for (unsigned i = 0; i < OS_COUNT; ++i) {
+            if (!valid_profile(storage.profiles[i])) {
+                storage.profiles[i] = (os_profile_t){.layer = KEEP_LAYER};
+            }
+        }
+    }
+}
+
+static void set_swap(bool swap) {
+    keymap_config.swap_lctl_lgui = swap;
+    keymap_config.swap_rctl_rgui = swap;
+}
+
+static void apply_profile(os_variant_t detected) {
+    if (!is_keyboard_master() || (unsigned)detected >= OS_COUNT) {
+        return;
+    }
+    os = detected;
+    os_profile_t profile = storage.profiles[os];
+    if (profile.enabled) {
+        remapped = true;
+        remap = profile.swap;
+        set_swap(remap);
+    } else if (remapped) {
+        keymap_config_t saved;
+        eeconfig_read_keymap(&saved);
+        keymap_config.swap_lctl_lgui = saved.swap_lctl_lgui;
+        keymap_config.swap_rctl_rgui = saved.swap_rctl_rgui;
+        remapped = false;
+    }
+
+    if (profile.enabled && profile.layer != KEEP_LAYER) {
+        if (!default_overridden) {
+            saved_default = default_layer_state;
+        }
+        default_overridden = true;
+        default_layer_set((layer_state_t)1 << profile.layer);
+    } else if (default_overridden) {
+        default_overridden = false;
+        default_layer_set(saved_default);
+    }
+    applied = profile.enabled;
+}
+
+bool process_detected_host_os_os_profile(os_variant_t detected) {
+    apply_profile(detected);
+    return true;
+}
+
+void __real_eeconfig_update_keymap(const keymap_config_t *config);
+void __wrap_eeconfig_update_keymap(const keymap_config_t *config) {
+    // QMK persists the whole keymap config for changes such as one-shot mode.
+    // Magic starts by reloading the persisted config, so its explicit edits are safe.
+    if (remapped && config == &keymap_config
+#ifdef MAGIC_ENABLE
+        && !processing_magic
+#endif
+    ) {
+        keymap_config_t saved;
+        eeconfig_read_keymap(&saved);
+        keymap_config_t persistent = *config;
+        persistent.swap_lctl_lgui = saved.swap_lctl_lgui;
+        persistent.swap_rctl_rgui = saved.swap_rctl_rgui;
+        __real_eeconfig_update_keymap(&persistent);
+    } else {
+        __real_eeconfig_update_keymap(config);
+    }
+}
+
+#ifdef MAGIC_ENABLE
+bool __real_process_magic(uint16_t keycode, keyrecord_t *record);
+bool __wrap_process_magic(uint16_t keycode, keyrecord_t *record) {
+    processing_magic = true;
+    bool result = __real_process_magic(keycode, record);
+    processing_magic = false;
+    if (!result && remapped) {
+        set_swap(remap);
+    }
+    return result;
+}
+#endif
+
+bool os_profile_via_custom_value(uint8_t *data) {
+    bool get = data[0] == id_custom_get_value;
+    bool set = data[0] == id_custom_set_value;
+    switch (data[2]) {
+        case INFO:
+            if (get) {
+                data[3] = VERSION;
+                data[4] = os;
+                data[5] = applied;
+                return true;
+            }
+            break;
+        case PROFILE: {
+            uint8_t id = data[3];
+            if (id >= OS_COUNT) {
+                break;
+            }
+            if (get) {
+                memcpy(data + 4, &storage.profiles[id], sizeof(os_profile_t));
+                return true;
+            }
+            os_profile_t profile = {data[4], data[5], data[6]};
+            if (set && valid_profile(profile)) {
+                storage.profiles[id] = profile;
+                eeconfig_update_kb_datablock(&profile, BASE + offsetof(os_storage_t, profiles) + id * sizeof(profile), sizeof(profile));
+                return true;
+            }
+            break;
+        }
+        case REAPPLY:
+            if (set && is_keyboard_master()) {
+                apply_profile(detected_host_os());
+                return true;
+            }
+            break;
+    }
+    return false;
+}

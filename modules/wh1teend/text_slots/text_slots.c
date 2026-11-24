@@ -8,7 +8,7 @@
 #include "introspection.h"
 #include "nvm_eeprom_eeconfig_internal.h"
 #include "nvm_eeprom_via_internal.h"
-#include "raw_hid.h"
+#include "../hid_events.h"
 #include "usb_descriptor.h"
 #include "via.h"
 #include "../via_custom_values.h"
@@ -309,13 +309,12 @@ bool process_record_text_slots(uint16_t keycode, keyrecord_t *record) {
     return false;
 }
 
-void housekeeping_task_text_slots(void) {
+bool text_slots_next_event(uint8_t packet[WH1TEEND_EVENT_BYTES]) {
     if (event_queue_count == 0) {
-        return;
+        return false;
     }
 
     const text_event_t *event = &event_queue[event_head];
-    uint8_t packet[PACKET_LEN];
     packet[0] = 0xA7;
     packet[1] = 'U';
     packet[2] = event->id;
@@ -327,13 +326,11 @@ void housekeeping_task_text_slots(void) {
     if (count < CHUNK_LEN) {
         memset(packet + PAYLOAD_AT + count, 0, CHUNK_LEN - count);
     }
-    // ChibiOS can block while sending; yield to the scan loop after each report.
-    raw_hid_send(packet, sizeof(packet));
-
     event_offset += count;
     if (event_offset == event->len) {
         event_offset = 0;
         event_head = (event_head + 1) % EVENT_QUEUE_SIZE;
         --event_queue_count;
     }
+    return true;
 }
