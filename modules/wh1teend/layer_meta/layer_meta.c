@@ -13,9 +13,9 @@
 ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(1, 1, 0);
 
 enum {
-    LAYER_META_STORAGE_VERSION  = 1,
-    LAYER_META_PROTOCOL_VERSION = 2,
-    LAYER_NAME_MAX              = 16,
+    LAYER_META_STORAGE_VERSION  = 2,
+    LAYER_META_PROTOCOL_VERSION = 3,
+    LAYER_NAME_MAX              = WH1TEEND_LAYER_NAME_MAX,
     LAYER_META_INFO             = 0x74,
     LAYER_META_NAME             = 0x75,
     LAYER_META_COUNT            = 0x76,
@@ -37,7 +37,7 @@ static const layer_meta_header_t default_header = {{'L', 'M', LAYER_META_STORAGE
 static uint8_t                   host_layer     = HOST_LAYER_NONE;
 static layer_state_t             manual_state;
 
-_Static_assert(sizeof(layer_meta_header_t) == 4 && sizeof(layer_name_t) == 17, "Unexpected layer metadata layout");
+_Static_assert(sizeof(layer_meta_header_t) == 4 && sizeof(layer_name_t) == 25, "Unexpected layer metadata layout");
 _Static_assert(EECONFIG_KB_DATA_SIZE == sizeof(layer_meta_header_t) + DYNAMIC_KEYMAP_LAYER_COUNT * sizeof(layer_name_t), "Layer metadata must fill the keyboard datablock");
 _Static_assert(DYNAMIC_KEYMAP_LAYER_COUNT >= 1 && DYNAMIC_KEYMAP_LAYER_COUNT <= sizeof(layer_state_t) * CHAR_BIT, "Host layers must fit in the layer state");
 
