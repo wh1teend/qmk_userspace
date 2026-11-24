@@ -30,6 +30,7 @@ enum {
     SLOT_READ    = 0x71,
     SLOT_WRITE   = 0x72,
     SLOT_NOSPACE = 0xFE,
+    EVENT_QUEUE_SIZE = 4,
 };
 
 typedef struct {
@@ -43,6 +44,13 @@ enum {
     HEAP_SIZE   = EECONFIG_USER_DATA_SIZE - HEAP_START,
 };
 
+typedef struct {
+    uint16_t len;
+    uint8_t  id;
+    uint8_t  slot;
+    uint8_t  payload[SLOT_MAX_LEN];
+} text_event_t;
+
 static const uint8_t storage_header[HEADER_SIZE] = {'T', 'S', SLOT_VERSION, (uint8_t)SLOT_COUNT, SLOT_MAX_LEN & 0xFF, SLOT_MAX_LEN >> 8, HEAP_SIZE & 0xFF, HEAP_SIZE >> 8};
 
 // Cache the table and its sorted live-slot order; payloads stay in EEPROM.
@@ -54,6 +62,11 @@ static slot_entry_t staged;
 static uint16_t     next_offset;
 static uint8_t      staged_slot;
 static uint8_t      next_event_id;
+
+static text_event_t event_queue[EVENT_QUEUE_SIZE];
+static uint16_t     event_offset;
+static uint8_t      event_head;
+static uint8_t      event_queue_count;
 
 _Static_assert(TS_0 == 0x7E40 && TS_255 == 0x7F3F && TS_255 - TS_0 + 1 == SLOT_COUNT, "Unexpected text slot keycode range");
 _Static_assert(PACKET_LEN == RAW_EPSIZE && CHUNK_LEN == 24, "Unexpected raw HID report size");
@@ -123,6 +136,9 @@ void keyboard_post_init_text_slots(void) {
     live_count = 0;
     heap_free = HEAP_SIZE;
     next_offset = 0;
+    event_head = 0;
+    event_queue_count = 0;
+    event_offset = 0;
     eeconfig_read_user_datablock(header, 0, sizeof(header));
     if (memcmp(header, storage_header, sizeof(header)) != 0) {
         memset(slots, 0, sizeof(slots));
@@ -277,21 +293,47 @@ bool process_record_text_slots(uint16_t keycode, keyrecord_t *record) {
     }
     if (record->event.pressed) {
         uint8_t slot = keycode - TS_0;
-        uint8_t event_id = next_event_id++;
+        uint8_t id = next_event_id++;
         const slot_entry_t *entry = &slots[slot];
-        if (entry->len != 0) {
-            uint8_t packet[PACKET_LEN];
-            packet[0] = 0xA7;
-            packet[1] = 'U';
-            packet[2] = event_id;
-            packet[3] = slot;
-            store_le16(packet + 4, entry->len);
-            for (uint16_t offset = 0; offset < entry->len; offset += CHUNK_LEN) {
-                store_le16(packet + 6, offset);
-                read_chunk(packet + PAYLOAD_AT, entry->offset + offset, chunk_length(entry->len - offset));
-                raw_hid_send(packet, sizeof(packet));
-            }
+        // Drop the new press if four events are already queued, including the active one.
+        if (entry->len != 0 && event_queue_count < EVENT_QUEUE_SIZE) {
+            text_event_t *event = &event_queue[(event_head + event_queue_count) % EVENT_QUEUE_SIZE];
+            event->len = entry->len;
+            event->id = id;
+            event->slot = slot;
+            // Snapshot at press time so VIA writes and compaction stay independent.
+            eeconfig_read_user_datablock(event->payload, HEAP_START + entry->offset, entry->len);
+            ++event_queue_count;
         }
     }
     return false;
+}
+
+void housekeeping_task_text_slots(void) {
+    if (event_queue_count == 0) {
+        return;
+    }
+
+    const text_event_t *event = &event_queue[event_head];
+    uint8_t packet[PACKET_LEN];
+    packet[0] = 0xA7;
+    packet[1] = 'U';
+    packet[2] = event->id;
+    packet[3] = event->slot;
+    store_le16(packet + 4, event->len);
+    store_le16(packet + 6, event_offset);
+    uint8_t count = chunk_length(event->len - event_offset);
+    memcpy(packet + PAYLOAD_AT, event->payload + event_offset, count);
+    if (count < CHUNK_LEN) {
+        memset(packet + PAYLOAD_AT + count, 0, CHUNK_LEN - count);
+    }
+    // ChibiOS can block while sending; yield to the scan loop after each report.
+    raw_hid_send(packet, sizeof(packet));
+
+    event_offset += count;
+    if (event_offset == event->len) {
+        event_offset = 0;
+        event_head = (event_head + 1) % EVENT_QUEUE_SIZE;
+        --event_queue_count;
+    }
 }

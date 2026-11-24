@@ -172,7 +172,14 @@ int main(void) {
     assert(!process_record_text_slots(0x7e40, &key));
     assert(event_count == 0);
     assert(!process_record_text_slots(0x7f3f, &key));
-    assert(event_count == 43);
+    assert(event_count == 0);  // Press does not send.
+    housekeeping_task_text_slots();
+    assert(event_count == 1);
+    write_report(255, 0, 0, NULL, OK);  // Queued text remains the original snapshot.
+    for (unsigned i = 1; i < 43; ++i) {
+        housekeeping_task_text_slots();
+        assert(event_count == i + 1);
+    }
     for (unsigned i = 0; i < 43; ++i) {
         unsigned off = i * 24;
         uint8_t want[32] = {0xa7, 0x55, 1, 255, 0, 4, off & 255, off >> 8};
@@ -181,10 +188,34 @@ int main(void) {
     }
     key.event.pressed = false;
     assert(!process_record_text_slots(0x7f3f, &key));
+    housekeeping_task_text_slots();
     assert(event_count == 43);
-    write_report(255, 0, 0, NULL, OK);
+    // The clear during emission already removed the committed text.
     read_report(255, 0, 0, NULL);
     check_info(TEST_HEAP_SIZE);
+
+    event_count = 0;
+    key.event.pressed = true;
+    for (uint8_t slot = 0; slot < 5; ++slot) {
+        uint8_t byte = 'a' + slot;
+        fill_slot(slot, 1, &byte);
+        assert(!process_record_text_slots(0x7e40 + slot, &key));
+    }
+    assert(event_count == 0);
+    housekeeping_task_text_slots();
+    assert(event_count == 1);
+    // The fifth press was dropped, but a new one fits once the oldest event drains.
+    assert(!process_record_text_slots(0x7e44, &key));
+    for (unsigned i = 1; i < 5; ++i) {
+        housekeeping_task_text_slots();
+        assert(event_count == i + 1);
+    }
+    housekeeping_task_text_slots();
+    assert(event_count == 5);
+    for (uint8_t i = 0; i < 5; ++i) {
+        uint8_t want[32] = {0xa7, 0x55, i < 4 ? i + 2 : 7, i, 1, 0, 0, 0, 'a' + i};
+        assert(memcmp(events[i], want, 32) == 0);
+    }
 
     reset_store();
     for (uint8_t slot = 0; slot < 20; ++slot) {
@@ -229,5 +260,5 @@ int main(void) {
         uint8_t byte = slot;
         check_slot(slot, 1, &byte);
     }
-    puts("Text slots v2: 256 slots, atomic 1024-byte writes, compaction, no space, clear, and event framing passed");
+    puts("Text slots v2: staged storage, compaction, 1024-byte events, snapshots, paced FIFO and overflow passed");
 }
