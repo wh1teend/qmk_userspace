@@ -4,13 +4,14 @@
 #include "usb_descriptor.h"
 #include "via.h"
 
-_Static_assert(RAW_EPSIZE == 32, "Custom values require 32-byte raw HID reports");
+_Static_assert(RAW_EPSIZE == WH1TEEND_REPORT_SIZE, "Custom values require a full raw HID report");
+_Static_assert(id_custom_channel == WH1TEEND_VIA_CUSTOM_CHANNEL && id_custom_get_value == WH1TEEND_VIA_GET_CUSTOM && id_custom_set_value == WH1TEEND_VIA_SET_CUSTOM && id_unhandled == WH1TEEND_VIA_UNHANDLED, "QMK VIA custom header changed");
 
 void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
     if (length == 0) {
         return;
     }
-    if (length == RAW_EPSIZE && data[1] == id_custom_channel) {
+    if (length == WH1TEEND_REPORT_SIZE && data[1] == WH1TEEND_VIA_CUSTOM_CHANNEL) {
 #ifdef COMMUNITY_MODULE_LAYER_META_ENABLE
         if (layer_meta_via_custom_value(data)) {
             return;
@@ -32,5 +33,5 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
         }
 #endif
     }
-    data[0] = id_unhandled;
+    data[0] = WH1TEEND_VIA_UNHANDLED;
 }
