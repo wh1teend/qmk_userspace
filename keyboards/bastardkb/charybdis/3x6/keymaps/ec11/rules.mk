@@ -1,7 +1,7 @@
 VIA_ENABLE = yes
 
 # Bastardkb/Charybdis-EC11 on the left half. The push switch is a plain matrix
-# key (centre thumb), so only rotation needs firmware support.
+# key (the innermost thumb, [3,1]), so only rotation needs firmware support.
 ENCODER_ENABLE = yes
 ENCODER_MAP_ENABLE = yes
 

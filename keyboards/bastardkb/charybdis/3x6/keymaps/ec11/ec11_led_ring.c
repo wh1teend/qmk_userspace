@@ -21,9 +21,9 @@
 #define EC11_RING_COUNT 12
 #define EC11_THUMB_COUNT 3
 
-// Logical LED the ring copies: the centre thumb key (matrix [3][4]), the
-// position the encoder switch is wired to.
-#define EC11_RING_SOURCE (EC11_RING_FIRST + 1)
+// Logical LED the ring copies: the innermost thumb key (matrix [3][1], LED 20),
+// the position the encoder switch is wired to.
+#define EC11_RING_SOURCE (EC11_RING_FIRST + 2)
 
 _Static_assert(EC11_RING_FIRST + EC11_RING_COUNT + EC11_THUMB_COUNT <= WS2812_LED_COUNT, "LED chain with the EC11 ring does not fit in WS2812_LED_COUNT");
 
