@@ -36,6 +36,7 @@ cc_library(
     includes = ["host_qmk"],
     # The layer metadata and text slot fixtures include the .c files directly.
     textual_hdrs = [
+        "common/protocol_generated.h",
         "firmware_limits.h",
         "hid_events.c",
         "hid_events.h",

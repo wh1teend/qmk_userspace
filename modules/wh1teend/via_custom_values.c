@@ -6,7 +6,6 @@
 
 #ifdef BKBOOT_ENABLE
 #    include <string.h>
-#    include "common/protocol_generated.h"
 #    include "bootloader.h"
 #    include "deferred_exec.h"
 
@@ -18,22 +17,23 @@ static uint32_t reboot_to_bkboot(uint32_t trigger_time, void *cb_arg) {
 }
 #endif
 
-_Static_assert(RAW_EPSIZE == 32, "Custom values require 32-byte raw HID reports");
+_Static_assert(RAW_EPSIZE == WH1TEEND_REPORT_SIZE, "Custom values require a full raw HID report");
+_Static_assert(id_custom_channel == WH1TEEND_VIA_CUSTOM_CHANNEL && id_custom_get_value == WH1TEEND_VIA_GET_CUSTOM && id_custom_set_value == WH1TEEND_VIA_SET_CUSTOM && id_unhandled == WH1TEEND_VIA_UNHANDLED, "QMK VIA custom header changed");
 
 void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
     if (length == 0) {
         return;
     }
-    if (length == RAW_EPSIZE && data[1] == id_custom_channel) {
+    if (length == WH1TEEND_REPORT_SIZE && data[1] == WH1TEEND_VIA_CUSTOM_CHANNEL) {
 #ifdef BKBOOT_ENABLE
         if (data[2] == WH1TEEND_BKBOOT_VIA_VALUE) {
-            if (data[0] == id_custom_get_value) {
+            if (data[0] == WH1TEEND_VIA_GET_CUSTOM) {
                 static const uint8_t capability[] = WH1TEEND_BKBOOT_VIA_CAPABILITY;
                 memcpy(data + 3, capability, sizeof capability);
-            } else if (data[0] != id_custom_set_value || data[3] != WH1TEEND_BKBOOT_VIA_ENTER ||
+            } else if (data[0] != WH1TEEND_VIA_SET_CUSTOM || data[3] != WH1TEEND_BKBOOT_VIA_ENTER ||
                        defer_exec(WH1TEEND_BKBOOT_VIA_DELAY_MS, reboot_to_bkboot, NULL) == INVALID_DEFERRED_TOKEN) {
                 // The delay lets VIA send the reply before USB disconnects.
-                data[0] = id_unhandled;
+                data[0] = WH1TEEND_VIA_UNHANDLED;
             }
             return;
         }
@@ -59,5 +59,5 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
         }
 #endif
     }
-    data[0] = id_unhandled;
+    data[0] = WH1TEEND_VIA_UNHANDLED;
 }

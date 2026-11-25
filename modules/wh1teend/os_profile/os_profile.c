@@ -7,16 +7,11 @@
 #include "keyboard.h"
 #include "keycode_config.h"
 #include "os_detection.h"
-#include "via.h"
 #include "../via_custom_values.h"
 
 ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(1, 0, 0);
 
-enum {
-    INFO = 0x7C, PROFILE = 0x7D, REAPPLY = 0x7E,
-    VERSION = 1, OS_COUNT = 5, KEEP_LAYER = 0xFF,
-    BASE = WH1TEEND_LAYER_META_BYTES + WH1TEEND_TAP_HOLD_BYTES,
-};
+enum { BASE = WH1TEEND_LAYER_META_BYTES + WH1TEEND_TAP_HOLD_BYTES };
 
 typedef struct {
     uint8_t enabled;
@@ -26,7 +21,7 @@ typedef struct {
 
 typedef struct {
     uint8_t      version;
-    os_profile_t profiles[OS_COUNT];
+    os_profile_t profiles[WH1TEEND_OS_PROFILE_COUNT];
 } os_storage_t;
 
 static os_storage_t storage;
@@ -40,25 +35,25 @@ static layer_state_t saved_default;
 static bool processing_magic;
 #endif
 
-_Static_assert(OS_UNSURE == 0 && OS_LINUX == 1 && OS_WINDOWS == 2 && OS_MACOS == 3 && OS_IOS == 4, "OS profile wire IDs changed");
-_Static_assert(sizeof(os_profile_t) == 3 && sizeof(storage) == WH1TEEND_OS_PROFILE_BYTES && BASE + sizeof(storage) == EECONFIG_KB_DATA_SIZE, "OS profiles exceed keyboard EEPROM");
+_Static_assert(OS_UNSURE == WH1TEEND_HOST_OS_UNSURE && OS_LINUX == WH1TEEND_HOST_OS_LINUX && OS_WINDOWS == WH1TEEND_HOST_OS_WINDOWS && OS_MACOS == WH1TEEND_HOST_OS_MACOS && OS_IOS == WH1TEEND_HOST_OS_IOS, "OS profile wire IDs changed");
+_Static_assert(sizeof(os_profile_t) == WH1TEEND_OS_PROFILE_SIZE && sizeof(storage) == WH1TEEND_OS_PROFILE_BYTES && BASE + sizeof(storage) == EECONFIG_KB_DATA_SIZE, "OS profiles exceed keyboard EEPROM");
 
 static bool valid_profile(os_profile_t profile) {
-    return profile.enabled <= 1 && profile.swap <= 1 && (profile.layer == KEEP_LAYER || profile.layer < DYNAMIC_KEYMAP_LAYER_COUNT);
+    return profile.enabled <= WH1TEEND_OS_PROFILE_FLAG_ON && profile.swap <= WH1TEEND_OS_PROFILE_FLAG_ON && (profile.layer == WH1TEEND_OS_PROFILE_KEEP_LAYER || profile.layer < DYNAMIC_KEYMAP_LAYER_COUNT);
 }
 
 void keyboard_post_init_os_profile(void) {
     eeconfig_read_kb_datablock(&storage, BASE, sizeof(storage));
-    if (storage.version != VERSION) {
-        storage = (os_storage_t){.version = VERSION};
-        for (unsigned i = 0; i < OS_COUNT; ++i) {
-            storage.profiles[i].layer = KEEP_LAYER;
+    if (storage.version != WH1TEEND_OS_PROFILE_VERSION) {
+        storage = (os_storage_t){.version = WH1TEEND_OS_PROFILE_VERSION};
+        for (unsigned i = 0; i < WH1TEEND_OS_PROFILE_COUNT; ++i) {
+            storage.profiles[i].layer = WH1TEEND_OS_PROFILE_KEEP_LAYER;
         }
         eeconfig_update_kb_datablock(&storage, BASE, sizeof(storage));
     } else {
-        for (unsigned i = 0; i < OS_COUNT; ++i) {
+        for (unsigned i = 0; i < WH1TEEND_OS_PROFILE_COUNT; ++i) {
             if (!valid_profile(storage.profiles[i])) {
-                storage.profiles[i] = (os_profile_t){.layer = KEEP_LAYER};
+                storage.profiles[i] = (os_profile_t){.layer = WH1TEEND_OS_PROFILE_KEEP_LAYER};
             }
         }
     }
@@ -70,7 +65,7 @@ static void set_swap(bool swap) {
 }
 
 static void apply_profile(os_variant_t detected) {
-    if (!is_keyboard_master() || (unsigned)detected >= OS_COUNT) {
+    if (!is_keyboard_master() || (unsigned)detected >= WH1TEEND_OS_PROFILE_COUNT) {
         return;
     }
     os = detected;
@@ -87,7 +82,7 @@ static void apply_profile(os_variant_t detected) {
         remapped = false;
     }
 
-    if (profile.enabled && profile.layer != KEEP_LAYER) {
+    if (profile.enabled && profile.layer != WH1TEEND_OS_PROFILE_KEEP_LAYER) {
         if (!default_overridden) {
             saved_default = default_layer_state;
         }
@@ -139,20 +134,20 @@ bool __wrap_process_magic(uint16_t keycode, keyrecord_t *record) {
 #endif
 
 bool os_profile_via_custom_value(uint8_t *data) {
-    bool get = data[0] == id_custom_get_value;
-    bool set = data[0] == id_custom_set_value;
+    bool get = data[0] == WH1TEEND_VIA_GET_CUSTOM;
+    bool set = data[0] == WH1TEEND_VIA_SET_CUSTOM;
     switch (data[2]) {
-        case INFO:
+        case WH1TEEND_VIA_OS_PROFILE_INFO:
             if (get) {
-                data[3] = VERSION;
+                data[3] = WH1TEEND_OS_PROFILE_VERSION;
                 data[4] = os;
                 data[5] = applied;
                 return true;
             }
             break;
-        case PROFILE: {
+        case WH1TEEND_VIA_OS_PROFILE: {
             uint8_t id = data[3];
-            if (id >= OS_COUNT) {
+            if (id >= WH1TEEND_OS_PROFILE_COUNT) {
                 break;
             }
             if (get) {
@@ -167,7 +162,7 @@ bool os_profile_via_custom_value(uint8_t *data) {
             }
             break;
         }
-        case REAPPLY:
+        case WH1TEEND_VIA_OS_PROFILE_REAPPLY:
             if (set && is_keyboard_master()) {
                 apply_profile(detected_host_os());
                 return true;

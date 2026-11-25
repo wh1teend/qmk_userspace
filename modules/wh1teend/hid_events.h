@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define WH1TEEND_EVENT_BYTES 32
+#include "common/protocol_generated.h"
 
-bool layer_meta_next_event(uint8_t report[WH1TEEND_EVENT_BYTES]);
-bool text_slots_next_event(uint8_t report[WH1TEEND_EVENT_BYTES]);
+bool layer_meta_next_event(uint8_t report[WH1TEEND_REPORT_SIZE]);
+bool text_slots_next_event(uint8_t report[WH1TEEND_REPORT_SIZE]);

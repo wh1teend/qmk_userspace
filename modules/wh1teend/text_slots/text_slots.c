@@ -19,19 +19,7 @@
 
 ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(1, 0, 0);
 
-enum {
-    SLOT_VERSION = 2,
-    SLOT_COUNT   = 256,
-    SLOT_MAX_LEN = 1024,
-    PACKET_LEN   = 32,
-    PAYLOAD_AT   = 8,
-    CHUNK_LEN    = PACKET_LEN - PAYLOAD_AT,
-    SLOT_INFO    = 0x70,
-    SLOT_READ    = 0x71,
-    SLOT_WRITE   = 0x72,
-    SLOT_NOSPACE = 0xFE,
-    EVENT_QUEUE_SIZE = 4,
-};
+enum { EVENT_QUEUE_SIZE = 4 };
 
 typedef struct {
     uint16_t offset;
@@ -40,7 +28,7 @@ typedef struct {
 
 enum {
     HEADER_SIZE = 8,
-    HEAP_START  = HEADER_SIZE + SLOT_COUNT * sizeof(slot_entry_t),
+    HEAP_START  = HEADER_SIZE + WH1TEEND_TEXT_SLOT_COUNT * sizeof(slot_entry_t),
     HEAP_SIZE   = EECONFIG_USER_DATA_SIZE - HEAP_START,
 };
 
@@ -48,14 +36,14 @@ typedef struct {
     uint16_t len;
     uint8_t  id;
     uint8_t  slot;
-    uint8_t  payload[SLOT_MAX_LEN];
+    uint8_t  payload[WH1TEEND_TEXT_SLOT_MAX_LEN];
 } text_event_t;
 
-static const uint8_t storage_header[HEADER_SIZE] = {'T', 'S', SLOT_VERSION, (uint8_t)SLOT_COUNT, SLOT_MAX_LEN & 0xFF, SLOT_MAX_LEN >> 8, HEAP_SIZE & 0xFF, HEAP_SIZE >> 8};
+static const uint8_t storage_header[HEADER_SIZE] = {'T', 'S', WH1TEEND_TEXT_SLOT_VERSION, (uint8_t)WH1TEEND_TEXT_SLOT_COUNT, WH1TEEND_TEXT_SLOT_MAX_LEN & 0xFF, WH1TEEND_TEXT_SLOT_MAX_LEN >> 8, HEAP_SIZE & 0xFF, HEAP_SIZE >> 8};
 
 // Cache the table and its sorted live-slot order; payloads stay in EEPROM.
-static slot_entry_t slots[SLOT_COUNT];
-static uint8_t      live_slots[SLOT_COUNT];
+static slot_entry_t slots[WH1TEEND_TEXT_SLOT_COUNT];
+static uint8_t      live_slots[WH1TEEND_TEXT_SLOT_COUNT];
 static uint16_t     live_count;
 static uint16_t     heap_free;
 static slot_entry_t staged;
@@ -68,8 +56,8 @@ static uint16_t     event_offset;
 static uint8_t      event_head;
 static uint8_t      event_queue_count;
 
-_Static_assert(TS_0 == 0x7E40 && TS_255 == 0x7F3F && TS_255 - TS_0 + 1 == SLOT_COUNT, "Unexpected text slot keycode range");
-_Static_assert(PACKET_LEN == RAW_EPSIZE && CHUNK_LEN == 24, "Unexpected raw HID report size");
+_Static_assert(TS_0 == WH1TEEND_TEXT_SLOT_KEYCODE_BASE && TS_255 - TS_0 + 1 == WH1TEEND_TEXT_SLOT_COUNT, "Unexpected text slot keycode range");
+_Static_assert(WH1TEEND_REPORT_SIZE == RAW_EPSIZE && WH1TEEND_TEXT_SLOT_PAYLOAD_AT + WH1TEEND_TEXT_SLOT_CHUNK_SIZE == WH1TEEND_REPORT_SIZE, "Unexpected raw HID report size");
 _Static_assert(sizeof(slot_entry_t) == 4 && EECONFIG_USER_DATA_SIZE <= UINT16_MAX && HEAP_SIZE >= 20 * 1024, "Unexpected text slot storage layout");
 _Static_assert(VIA_EEPROM_MAGIC_ADDR >= EECONFIG_SIZE, "VIA overlaps QMK configuration storage");
 
@@ -94,9 +82,9 @@ _Static_assert(DYNAMIC_KEYMAP_EEPROM_ADDR >= VIA_EEPROM_CONFIG_END, "Dynamic key
 _Static_assert(DYNAMIC_KEYMAP_ENCODER_EEPROM_ADDR >= DYNAMIC_KEYMAP_EEPROM_ADDR + DYNAMIC_KEYMAP_LAYER_COUNT * MATRIX_ROWS * MATRIX_COLS * 2, "Encoder map overlaps dynamic keymap");
 _Static_assert(DYNAMIC_KEYMAP_MACRO_EEPROM_ADDR >= DYNAMIC_KEYMAP_ENCODER_EEPROM_ADDR, "Dynamic macros overlap encoder map");
 #ifdef COMMUNITY_MODULE_ARGOS_ENABLE
-_Static_assert(DYNAMIC_KEYMAP_LAYER_COUNT == 32 && MAX_LAYER == 32 && sizeof(layer_state_t) == 4, "Expanded layers require the 32-bit layer mask");
-_Static_assert(ARGOS_RGB_MATRIX_ENTRIES == RGBLIGHT_LED_COUNT * DYNAMIC_KEYMAP_LAYER_COUNT && ARGOS_TAP_DANCE_ENTRIES == 255, "Argos capacity overrides did not take effect");
-_Static_assert(DYNAMIC_KEYMAP_MACRO_COUNT == 128 && DYNAMIC_KEYMAP_MACRO_EEPROM_SIZE == 16384, "VIA macro capacity overrides did not take effect");
+_Static_assert(DYNAMIC_KEYMAP_LAYER_COUNT == WH1TEEND_LAYER_STATE_BITS && MAX_LAYER == WH1TEEND_LAYER_STATE_BITS && sizeof(layer_state_t) * 8 == WH1TEEND_LAYER_STATE_BITS, "Expanded layers require the 32-bit layer mask");
+_Static_assert(ARGOS_RGB_MATRIX_ENTRIES == RGBLIGHT_LED_COUNT * DYNAMIC_KEYMAP_LAYER_COUNT && ARGOS_TAP_DANCE_ENTRIES == WH1TEEND_EXPANDED_TAP_DANCE_COUNT, "Argos capacity overrides did not take effect");
+_Static_assert(DYNAMIC_KEYMAP_MACRO_COUNT == WH1TEEND_EXPANDED_MACRO_COUNT && DYNAMIC_KEYMAP_MACRO_EEPROM_SIZE == WH1TEEND_EXPANDED_MACRO_BYTES, "VIA macro capacity overrides did not take effect");
 _Static_assert(DYNAMIC_KEYMAP_MACRO_EEPROM_ADDR + DYNAMIC_KEYMAP_MACRO_EEPROM_SIZE + WH1TEEND_EEPROM_HEADROOM == DYNAMIC_KEYMAP_EEPROM_MAX_ADDR, "Incorrect EEPROM budget or headroom");
 _Static_assert(DYNAMIC_KEYMAP_EEPROM_MAX_ADDR + ARGOS_EEPROM_SIZE_CALC + 1 == TOTAL_EEPROM_BYTE_COUNT, "Argos storage does not fit EEPROM");
 #elif defined(DYNAMIC_KEYMAP_MACRO_EEPROM_SIZE)
@@ -148,7 +136,7 @@ void keyboard_post_init_text_slots(void) {
     }
 
     eeconfig_read_user_datablock(slots, HEADER_SIZE, sizeof(slots));
-    for (uint16_t i = 0; i < SLOT_COUNT; ++i) {
+    for (uint16_t i = 0; i < WH1TEEND_TEXT_SLOT_COUNT; ++i) {
         if (slots[i].len != 0) {
             insert_live(i);
         }
@@ -158,7 +146,7 @@ void keyboard_post_init_text_slots(void) {
     for (uint16_t i = 0; i < live_count; ++i) {
         uint8_t slot = live_slots[i];
         slot_entry_t entry = slots[slot];
-        if (entry.len > SLOT_MAX_LEN || (uint32_t)entry.offset + entry.len > HEAP_SIZE || entry.offset < end) {
+        if (entry.len > WH1TEEND_TEXT_SLOT_MAX_LEN || (uint32_t)entry.offset + entry.len > HEAP_SIZE || entry.offset < end) {
             persist_entry(slot, (slot_entry_t){0});
             continue;
         }
@@ -170,15 +158,15 @@ void keyboard_post_init_text_slots(void) {
 }
 
 static uint8_t chunk_length(uint16_t remaining) {
-    return remaining < CHUNK_LEN ? remaining : CHUNK_LEN;
+    return remaining < WH1TEEND_TEXT_SLOT_CHUNK_SIZE ? remaining : WH1TEEND_TEXT_SLOT_CHUNK_SIZE;
 }
 
 static void read_chunk(uint8_t *payload, uint16_t offset, uint8_t count) {
     if (count != 0) {
         eeconfig_read_user_datablock(payload, HEAP_START + offset, count);
     }
-    if (count < CHUNK_LEN) {
-        memset(payload + count, 0, CHUNK_LEN - count);
+    if (count < WH1TEEND_TEXT_SLOT_CHUNK_SIZE) {
+        memset(payload + count, 0, WH1TEEND_TEXT_SLOT_CHUNK_SIZE - count);
     }
 }
 
@@ -236,10 +224,10 @@ static void commit(uint8_t slot, slot_entry_t entry) {
 }
 
 bool text_slots_via_custom_value(uint8_t *data) {
-    if (data[2] == SLOT_INFO && data[0] == id_custom_get_value) {
-        data[3] = SLOT_VERSION;
-        data[4] = (uint8_t)SLOT_COUNT; // 0 encodes 256.
-        store_le16(data + 5, SLOT_MAX_LEN);
+    if (data[2] == WH1TEEND_VIA_TEXT_SLOT_INFO && data[0] == WH1TEEND_VIA_GET_CUSTOM) {
+        data[3] = WH1TEEND_TEXT_SLOT_VERSION;
+        data[4] = (uint8_t)WH1TEEND_TEXT_SLOT_COUNT; // 0 encodes 256.
+        store_le16(data + 5, WH1TEEND_TEXT_SLOT_MAX_LEN);
         store_le16(data + 7, heap_free);
         store_le16(data + 9, HEAP_SIZE);
         return true;
@@ -247,16 +235,16 @@ bool text_slots_via_custom_value(uint8_t *data) {
 
     uint8_t slot = data[3];
     uint16_t offset = load_le16(data + 4);
-    if (data[2] == SLOT_READ && data[0] == id_custom_get_value) {
+    if (data[2] == WH1TEEND_VIA_TEXT_SLOT_READ && data[0] == WH1TEEND_VIA_GET_CUSTOM) {
         const slot_entry_t *entry = &slots[slot];
         if (offset <= entry->len) {
             store_le16(data + 6, entry->len);
-            read_chunk(data + PAYLOAD_AT, entry->offset + offset, chunk_length(entry->len - offset));
+            read_chunk(data + WH1TEEND_TEXT_SLOT_PAYLOAD_AT, entry->offset + offset, chunk_length(entry->len - offset));
             return true;
         }
-    } else if (data[2] == SLOT_WRITE && data[0] == id_custom_set_value) {
+    } else if (data[2] == WH1TEEND_VIA_TEXT_SLOT_WRITE && data[0] == WH1TEEND_VIA_SET_CUSTOM) {
         uint16_t len = load_le16(data + 6);
-        if (len > SLOT_MAX_LEN || offset > len) {
+        if (len > WH1TEEND_TEXT_SLOT_MAX_LEN || offset > len) {
             return false;
         }
         if (offset == 0) {
@@ -266,8 +254,8 @@ bool text_slots_via_custom_value(uint8_t *data) {
                 return true;
             }
             if (len > heap_free) {
-                data[0] = id_unhandled;
-                data[3] = SLOT_NOSPACE;
+                data[0] = WH1TEEND_VIA_UNHANDLED;
+                data[3] = WH1TEEND_TEXT_SLOT_NO_SPACE;
                 return true;
             }
             staged_slot = slot;
@@ -276,7 +264,7 @@ bool text_slots_via_custom_value(uint8_t *data) {
             return false;
         }
         uint8_t count = chunk_length(len - offset);
-        eeconfig_update_user_datablock(data + PAYLOAD_AT, HEAP_START + staged.offset + offset, count);
+        eeconfig_update_user_datablock(data + WH1TEEND_TEXT_SLOT_PAYLOAD_AT, HEAP_START + staged.offset + offset, count);
         next_offset = offset + count;
         if (next_offset == len) {
             commit(slot, staged);
@@ -309,22 +297,22 @@ bool process_record_text_slots(uint16_t keycode, keyrecord_t *record) {
     return false;
 }
 
-bool text_slots_next_event(uint8_t packet[WH1TEEND_EVENT_BYTES]) {
+bool text_slots_next_event(uint8_t packet[WH1TEEND_REPORT_SIZE]) {
     if (event_queue_count == 0) {
         return false;
     }
 
     const text_event_t *event = &event_queue[event_head];
-    packet[0] = 0xA7;
-    packet[1] = 'U';
+    packet[0] = WH1TEEND_EVENT_MAGIC;
+    packet[1] = WH1TEEND_TEXT_EVENT_V2;
     packet[2] = event->id;
     packet[3] = event->slot;
     store_le16(packet + 4, event->len);
     store_le16(packet + 6, event_offset);
     uint8_t count = chunk_length(event->len - event_offset);
-    memcpy(packet + PAYLOAD_AT, event->payload + event_offset, count);
-    if (count < CHUNK_LEN) {
-        memset(packet + PAYLOAD_AT + count, 0, CHUNK_LEN - count);
+    memcpy(packet + WH1TEEND_TEXT_SLOT_PAYLOAD_AT, event->payload + event_offset, count);
+    if (count < WH1TEEND_TEXT_SLOT_CHUNK_SIZE) {
+        memset(packet + WH1TEEND_TEXT_SLOT_PAYLOAD_AT + count, 0, WH1TEEND_TEXT_SLOT_CHUNK_SIZE - count);
     }
     event_offset += count;
     if (event_offset == event->len) {
