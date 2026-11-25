@@ -18,7 +18,7 @@ ifeq ($(strip $(BKBOOT_ROM_ESCAPE)), yes)
     SRC += bkboot_rom_escape.c
     OPT_DEFS += -DWH1TEEND_BOOTSEL_VIA_ENABLE
 else
-    SRC += bkboot.c
+    SRC += bkboot.c split_clone.c split_clone_core.c
     OPT_DEFS += -DBKBOOT_ENABLE
 endif
 DEFERRED_EXEC_ENABLE = yes

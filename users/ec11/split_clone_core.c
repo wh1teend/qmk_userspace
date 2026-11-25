@@ -1,0 +1,291 @@
+// Copyright 2026 wh1teend
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+#include <string.h>
+#include "split_clone.h"
+#include "../../modules/wh1teend/common/protocol_generated.h"
+
+#define PAGE WH1TEEND_BKBOOT_PAGE_BYTES
+#define SECTOR WH1TEEND_BKBOOT_SECTOR_BYTES
+#define STAGING WH1TEEND_BKBOOT_STAGING_OFFSET
+#define HEADER WH1TEEND_BKFW_HEADER_BYTES
+
+_Static_assert(SPLIT_CLONE_REQ_HEAD + SPLIT_CLONE_DATA_BYTES == sizeof(split_clone_req_t), "request layout");
+_Static_assert(HEADER + WH1TEEND_BKBOOT_MAX_IMAGE <= WH1TEEND_BKBOOT_STAGING_BYTES, "a whole package fits in staging");
+
+#define POLL_MS 50
+#define PROBE_MS 200
+// The other half may boot later; a lone half or one without split clone gives up after this.
+#define PROBE_WINDOW_MS 20000
+#define STEP_TIMEOUT_MS 15000
+#define BURST 4
+#define ATTEMPTS 3
+#define COMMIT_REBOOT_MS 100
+// bkboot on the other half erases and writes its app before QMK comes back.
+#define VERIFY_DELAY_MS 1500
+#define VERIFY_WINDOW_MS 20000
+
+static uint32_t get_u32(const uint8_t *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static uint32_t crc32_update(uint32_t crc, const uint8_t *data, uint32_t len) {
+    while (len--) {
+        crc ^= *data++;
+        for (unsigned i = 0; i < 8; ++i)
+            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+    }
+    return crc;
+}
+
+// Size of the installed package (header + image), or 0 without a bkboot header.
+static uint32_t installed_size(void) {
+    const uint8_t *h = clone_flash() + WH1TEEND_BKBOOT_HEADER_OFFSET;
+    if (memcmp(h, WH1TEEND_BKFW_MAGIC, 4)) return 0;
+    const uint32_t size = get_u32(h + WH1TEEND_BKFW_IMAGE_SIZE_OFFSET);
+    return size && size <= WH1TEEND_BKBOOT_MAX_IMAGE ? HEADER + size : 0;
+}
+
+uint32_t split_clone_installed_version(void) {
+    return installed_size() ? get_u32(clone_flash() + WH1TEEND_BKBOOT_HEADER_OFFSET + WH1TEEND_BKFW_VERSION_OFFSET) : 0;
+}
+
+// The package as a .bkfw: the stored header, then the image.
+static void package_read(uint8_t *dst, uint32_t off, uint32_t len) {
+    const uint8_t *flash = clone_flash();
+    if (off < HEADER) {
+        const uint32_t n = len < HEADER - off ? len : HEADER - off;
+        memcpy(dst, flash + WH1TEEND_BKBOOT_HEADER_OFFSET + off, n);
+        dst += n, off += n, len -= n;
+    }
+    memcpy(dst, flash + WH1TEEND_BKBOOT_APP_OFFSET + (off - HEADER), len);
+}
+
+// Receiver. The RPC handler runs in the split thread, which preempts the main
+// loop; split_clone_rx_task() holds clone_lock() for each step, so the handler
+// only ever sees state between steps.
+
+enum { RX_IDLE, RX_ERASE, RX_RECEIVE, RX_COMMIT, RX_FAILED };
+
+static struct {
+    volatile uint8_t state;
+    volatile bool    page_full;
+    uint32_t         total, received, programmed, erased, crc, commit_at;
+    uint8_t          page[PAGE];
+} rx;
+
+void split_clone_rx_handle(const split_clone_req_t *req, uint8_t req_len, split_clone_reply_t *reply) {
+    *reply = (split_clone_reply_t){.magic = SPLIT_CLONE_MAGIC, .op = req->op, .tag = req->tag, .status = CLONE_ERROR};
+    if (req_len < SPLIT_CLONE_REQ_HEAD) return;
+    switch (req->op) {
+        case CLONE_PROBE:
+            reply->status = CLONE_OK;
+            reply->value  = split_clone_installed_version();
+            return;
+        case CLONE_BEGIN:
+            if (rx.page_full || rx.state == RX_COMMIT) {
+                reply->status = CLONE_BUSY;
+                return;
+            }
+            rx.state = RX_IDLE;
+            if (req->offset < HEADER + 8 || req->offset > WH1TEEND_BKBOOT_STAGING_BYTES) return;
+            rx.total    = req->offset;
+            rx.received = rx.programmed = rx.erased = 0;
+            rx.crc                                  = UINT32_MAX;
+            rx.state                                = RX_ERASE;
+            reply->status                           = CLONE_OK;
+            return;
+        case CLONE_STATUS:
+            reply->value  = rx.received;
+            reply->status = rx.state == RX_RECEIVE ? CLONE_OK : rx.state == RX_ERASE ? CLONE_BUSY : CLONE_ERROR;
+            return;
+        case CLONE_DATA: {
+            reply->value = rx.received;
+            if (rx.state != RX_RECEIVE) return;
+            if (rx.page_full) {
+                reply->status = CLONE_BUSY;
+                return;
+            }
+            reply->status = CLONE_OK;
+            // Out of order (a lost reply or a retransmit): the sender resumes from value.
+            if (req->offset != rx.received) return;
+            const uint32_t at = rx.received % PAGE, len = req->len;
+            if (!len || len > SPLIT_CLONE_DATA_BYTES || req_len < SPLIT_CLONE_REQ_HEAD + len || at + len > PAGE || len > rx.total - rx.received) {
+                reply->status = CLONE_ERROR;
+                return;
+            }
+            memcpy(rx.page + at, req->data, len);
+            rx.received += len;
+            if (rx.received % PAGE == 0 || rx.received == rx.total) rx.page_full = true;
+            reply->value = rx.received;
+            return;
+        }
+        case CLONE_COMMIT:
+            if (rx.state == RX_COMMIT) {
+                reply->status = CLONE_OK; // repeated after a lost reply
+                return;
+            }
+            if (rx.state != RX_RECEIVE || rx.received != rx.total) return;
+            if (rx.page_full) {
+                reply->status = CLONE_BUSY;
+                return;
+            }
+            if (rx.programmed != rx.total || ~rx.crc != req->offset) {
+                rx.state = RX_FAILED;
+                return;
+            }
+            rx.state      = RX_COMMIT;
+            rx.commit_at  = clone_now_ms();
+            reply->status = CLONE_OK;
+            return;
+    }
+}
+
+void split_clone_rx_task(void) {
+    clone_lock();
+    if (rx.state == RX_ERASE) {
+        clone_flash_erase(STAGING + rx.erased);
+        rx.erased += SECTOR;
+        if (rx.erased >= rx.total) rx.state = RX_RECEIVE;
+    } else if (rx.page_full) {
+        // Pages fill in order, so everything programmed so far ends on a page boundary.
+        const uint32_t base = rx.programmed, len = rx.received - base;
+        memset(rx.page + len, 0xff, PAGE - len);
+        clone_flash_program(STAGING + base, rx.page);
+        const uint8_t *back = clone_flash() + STAGING + base;
+        if (memcmp(back, rx.page, len)) {
+            rx.state = RX_FAILED;
+        } else {
+            rx.crc        = crc32_update(rx.crc, back, len);
+            rx.programmed = rx.received;
+        }
+        rx.page_full = false;
+    } else if (rx.state == RX_COMMIT && clone_now_ms() - rx.commit_at >= COMMIT_REBOOT_MS) {
+        clone_unlock();
+        clone_reboot_staged();
+        return;
+    }
+    clone_unlock();
+}
+
+// Sender.
+
+enum { TX_START, TX_PROBE, TX_BEGIN, TX_ERASE, TX_SEND, TX_COMMIT, TX_VERIFY, TX_END };
+
+static struct {
+    uint8_t                 phase, tag, attempts;
+    uint32_t                total, version, crc, next, since, last;
+    enum split_clone_result result;
+} tx;
+
+static bool call(split_clone_req_t *req, uint8_t op, uint32_t offset, uint8_t len, split_clone_reply_t *reply) {
+    req->op     = op;
+    req->tag    = ++tx.tag;
+    req->len    = len;
+    req->offset = offset;
+    return clone_rpc(req, SPLIT_CLONE_REQ_HEAD + len, reply) && reply->magic == SPLIT_CLONE_MAGIC && reply->op == op && reply->tag == req->tag;
+}
+
+static enum split_clone_result finish(enum split_clone_result result) {
+    tx.phase  = TX_END;
+    tx.result = result;
+    return result;
+}
+
+static void enter(uint8_t phase, uint32_t now) {
+    tx.phase = phase;
+    tx.since = tx.last = now;
+}
+
+static enum split_clone_result retry(uint32_t now) {
+    if (++tx.attempts >= ATTEMPTS) return finish(CLONE_FAILED);
+    enter(TX_BEGIN, now);
+    return CLONE_RUNNING;
+}
+
+enum split_clone_result split_clone_tx_task(void) {
+    const uint32_t      now = clone_now_ms();
+    split_clone_req_t   req = {0};
+    split_clone_reply_t reply;
+    if (tx.phase == TX_END) return tx.result;
+    if (tx.phase == TX_START) {
+        tx.total   = installed_size();
+        tx.version = split_clone_installed_version();
+        if (!tx.total) return finish(CLONE_NOT_NEEDED);
+        enter(TX_PROBE, now - PROBE_MS);
+        tx.since = now;
+    }
+    const uint32_t interval = tx.phase == TX_PROBE || tx.phase == TX_VERIFY ? PROBE_MS : tx.phase == TX_SEND ? 0 : POLL_MS;
+    if (now - tx.last < interval) return CLONE_RUNNING;
+    tx.last = now;
+
+    switch (tx.phase) {
+        case TX_PROBE:
+            if (call(&req, CLONE_PROBE, 0, 0, &reply) && reply.status == CLONE_OK) {
+                if (reply.value >= tx.version) return finish(CLONE_NOT_NEEDED);
+                tx.crc = UINT32_MAX;
+                for (uint32_t off = 0; off < tx.total; off += SPLIT_CLONE_DATA_BYTES) {
+                    const uint32_t n = tx.total - off < SPLIT_CLONE_DATA_BYTES ? tx.total - off : SPLIT_CLONE_DATA_BYTES;
+                    package_read(req.data, off, n);
+                    tx.crc = crc32_update(tx.crc, req.data, n);
+                }
+                tx.crc = ~tx.crc;
+                enter(TX_BEGIN, now);
+            } else if (now - tx.since >= PROBE_WINDOW_MS) {
+                return finish(CLONE_NOT_NEEDED);
+            }
+            break;
+        case TX_BEGIN:
+            if (call(&req, CLONE_BEGIN, tx.total, 0, &reply) && reply.status == CLONE_OK) {
+                enter(TX_ERASE, now);
+            } else if (now - tx.since >= STEP_TIMEOUT_MS) {
+                return retry(now);
+            }
+            break;
+        case TX_ERASE:
+            // The other half drops off the link while it erases.
+            if (call(&req, CLONE_STATUS, 0, 0, &reply) && reply.status != CLONE_BUSY) {
+                if (reply.status != CLONE_OK) return retry(now);
+                tx.next = 0;
+                enter(TX_SEND, now);
+            } else if (now - tx.since >= STEP_TIMEOUT_MS) {
+                return retry(now);
+            }
+            break;
+        case TX_SEND:
+            for (unsigned i = 0; i < BURST && tx.next < tx.total; ++i) {
+                uint32_t len = tx.total - tx.next;
+                if (len > SPLIT_CLONE_DATA_BYTES) len = SPLIT_CLONE_DATA_BYTES;
+                if (len > PAGE - tx.next % PAGE) len = PAGE - tx.next % PAGE;
+                package_read(req.data, tx.next, len);
+                if (!call(&req, CLONE_DATA, tx.next, (uint8_t)len, &reply) || reply.status == CLONE_BUSY) break;
+                if (reply.status != CLONE_OK || reply.value > tx.total) return retry(now);
+                if (reply.value > tx.next) tx.since = now; // a resync backwards is not progress
+                tx.next = reply.value;
+            }
+            if (tx.next == tx.total) {
+                enter(TX_COMMIT, now);
+            } else if (now - tx.since >= STEP_TIMEOUT_MS) {
+                return retry(now);
+            }
+            break;
+        case TX_COMMIT:
+            if (call(&req, CLONE_COMMIT, tx.crc, 0, &reply) && reply.status != CLONE_BUSY) {
+                if (reply.status != CLONE_OK) return retry(now);
+                enter(TX_VERIFY, now);
+            } else if (now - tx.since >= STEP_TIMEOUT_MS) {
+                // The commit may have landed with its reply lost; verifying settles it.
+                enter(TX_VERIFY, now);
+            }
+            break;
+        case TX_VERIFY:
+            // Before the reboot the other half still reports the old version, so wait it out.
+            if (now - tx.since < VERIFY_DELAY_MS) break;
+            if (call(&req, CLONE_PROBE, 0, 0, &reply) && reply.status == CLONE_OK) {
+                return finish(reply.value >= tx.version ? CLONE_DONE : CLONE_FAILED);
+            }
+            if (now - tx.since >= VERIFY_DELAY_MS + VERIFY_WINDOW_MS) return finish(CLONE_FAILED);
+            break;
+    }
+    return CLONE_RUNNING;
+}

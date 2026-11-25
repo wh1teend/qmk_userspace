@@ -80,3 +80,19 @@ bootloader, `.bkfw`, and combined UF2 files for both boards under `dist-dev/`,
 along with the test public key for independent verification.
 **Never distribute DEV artifacts.** The DEV private key is discarded when the
 script exits, so another run's key and bootloaders cannot verify those packages.
+
+### Updating both halves
+
+Update only the half with USB. On its next start it asks the other half for its
+installed version over the split link (`split_clone.c`); if that one is older,
+it streams its own signed header and image there. The other half stages the
+package at flash offset `0x100000` (outside the app and settings) and reboots
+into bkboot, which checks signature, board, half and rollback floor and installs
+it exactly like a USB update. Nothing is sent when the versions match, the other
+half is newer, or its firmware has no split clone (it gives up after 20 seconds).
+The other half drops off the link for a few seconds while it erases and installs.
+
+A half can only receive this way once it already runs bkboot and firmware with
+split clone, so the first such release goes to both halves separately. If the
+other half loses power mid-install, bkboot there waits for a USB update; plug
+that half in and update it from the configurator.

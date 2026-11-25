@@ -2,6 +2,12 @@
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
+# users/ec11 split clone uses the bkboot layout constants.
+exports_files(
+    ["common/protocol_generated.h"],
+    visibility = ["//firmware/qmk/users/ec11:__pkg__"],
+)
+
 # The existing host fixtures supply the runtime declarations and implementations.
 genrule(
     name = "host_qmk_headers",
