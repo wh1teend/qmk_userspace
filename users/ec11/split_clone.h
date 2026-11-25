@@ -19,7 +19,11 @@
 // Replies carry it; a sender only streams to a receiver speaking the same version.
 #define SPLIT_CLONE_PROTOCOL 2
 
-enum split_clone_op { CLONE_PROBE = 1, CLONE_BEGIN, CLONE_STATUS, CLONE_DATA, CLONE_COMMIT };
+// CLONE_REPORT returns one receiver field per call, selected by `offset`:
+// 0 failure reason, 1 bytes received, 2 bytes programmed, 3 CRC-32 of what was
+// programmed, 4 offset of a failed read-back, 5 receiver state.
+enum split_clone_op { CLONE_PROBE = 1, CLONE_BEGIN, CLONE_STATUS, CLONE_DATA, CLONE_COMMIT, CLONE_REPORT };
+enum split_clone_fail { CLONE_FAIL_NONE, CLONE_FAIL_STATE, CLONE_FAIL_SHORT, CLONE_FAIL_UNPROGRAMMED, CLONE_FAIL_CRC, CLONE_FAIL_READBACK };
 
 // 0 never comes from the handler: a zeroed or stale buffer is not a reply.
 // BUSY also answers a request that arrived damaged: the sender repeats it.
@@ -67,12 +71,18 @@ enum split_clone_result { CLONE_RUNNING, CLONE_NOT_NEEDED, CLONE_DONE, CLONE_FAI
 enum split_clone_result split_clone_tx_task(void);
 uint32_t                split_clone_installed_version(void);
 
-// Sender state for the host (VIA value WH1TEEND_SPLIT_CLONE_VIA_VALUE), little-endian:
-// 0 phase, 1 result, 2 attempts, 3 phase of the last retry, 4 last op, 5 last reply
-// status (0xff: no valid reply), 6 own version, 10 other half's version, 14 bytes
-// acknowledged, 18 package size, 22 valid replies (u16), 24 failed calls (u16).
+// Sender state for the host (VIA value WH1TEEND_SPLIT_CLONE_VIA_VALUE; the GET
+// request's first value byte selects the page), little-endian.
+// Page 0: 0 phase, 1 result, 2 attempts, 3 phase of the last retry, 4 last op,
+// 5 last reply status (0xff: no valid reply), 6 own version, 10 other half's
+// version, 14 bytes acknowledged, 18 package size, 22 valid replies (u16),
+// 24 failed calls (u16).
+// Page 1, the receiver at the last retry (0xffffffff: unread): 0 failure reason
+// (split_clone_fail), 1 bytes received, 5 bytes programmed, 9 CRC-32 of the
+// programmed bytes, 13 CRC-32 the sender expected, 17 failed read-back offset,
+// 21 receiver state.
 #define SPLIT_CLONE_REPORT_BYTES 26
-void split_clone_tx_report(uint8_t out[SPLIT_CLONE_REPORT_BYTES]);
+void split_clone_tx_report(uint8_t page, uint8_t out[SPLIT_CLONE_REPORT_BYTES]);
 // Run the sender again from the version probe.
 void split_clone_tx_restart(void);
 

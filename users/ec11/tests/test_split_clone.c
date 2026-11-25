@@ -167,6 +167,10 @@ int main(void) {
     reset(5, 4);
     stuck_page = STAGING + 4096;
     assert(run(1) == CLONE_DONE && tx.attempts == 1 && reboots == 1 && other_has(5));
+    // The host can tell why the first attempt failed and where.
+    uint8_t report[SPLIT_CLONE_REPORT_BYTES];
+    split_clone_tx_report(1, report);
+    assert(report[0] == CLONE_FAIL_READBACK && get_u32(report + 17) == 4096 && report[21] == RX_FAILED);
 
     // bkboot rejects the package: the other half comes back on its old version.
     reset(5, 4);

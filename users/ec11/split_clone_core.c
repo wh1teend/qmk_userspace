@@ -82,7 +82,10 @@ static struct {
     volatile uint8_t state;
     volatile bool    page_full;
     uint32_t         total, received, programmed, erased, crc, commit_at;
-    uint8_t          page[PAGE];
+    // Why the last COMMIT (or a read-back) failed, and where; see CLONE_REPORT.
+    uint8_t  fail_reason;
+    uint32_t fail_at;
+    uint8_t  page[PAGE];
 } rx;
 
 static void rx_handle(const split_clone_req_t *req, uint8_t req_len, split_clone_reply_t *reply) {
@@ -100,10 +103,11 @@ static void rx_handle(const split_clone_req_t *req, uint8_t req_len, split_clone
             rx.state = RX_IDLE;
             if (req->offset < HEADER + 8 || req->offset > WH1TEEND_BKBOOT_STAGING_BYTES) return;
             rx.total    = req->offset;
-            rx.received = rx.programmed = rx.erased = 0;
-            rx.crc                                  = UINT32_MAX;
-            rx.state                                = RX_ERASE;
-            reply->status                           = CLONE_OK;
+            rx.received = rx.programmed = rx.erased = rx.fail_at = 0;
+            rx.fail_reason                                       = CLONE_FAIL_NONE;
+            rx.crc                                               = UINT32_MAX;
+            rx.state                                             = RX_ERASE;
+            reply->status                                        = CLONE_OK;
             return;
         case CLONE_STATUS:
             reply->value  = rx.received;
@@ -135,19 +139,34 @@ static void rx_handle(const split_clone_req_t *req, uint8_t req_len, split_clone
                 reply->status = CLONE_OK; // repeated after a lost reply
                 return;
             }
-            if (rx.state != RX_RECEIVE || rx.received != rx.total) return;
+            if (rx.state != RX_RECEIVE) {
+                if (rx.fail_reason == CLONE_FAIL_NONE) rx.fail_reason = CLONE_FAIL_STATE;
+                return;
+            }
+            if (rx.received != rx.total) {
+                rx.fail_reason = CLONE_FAIL_SHORT;
+                return;
+            }
             if (rx.page_full) {
                 reply->status = CLONE_BUSY;
                 return;
             }
             if (rx.programmed != rx.total || ~rx.crc != req->offset) {
-                rx.state = RX_FAILED;
+                rx.fail_reason = rx.programmed != rx.total ? CLONE_FAIL_UNPROGRAMMED : CLONE_FAIL_CRC;
+                rx.state       = RX_FAILED;
                 return;
             }
             rx.state      = RX_COMMIT;
             rx.commit_at  = clone_now_ms();
             reply->status = CLONE_OK;
             return;
+        case CLONE_REPORT: {
+            const uint32_t fields[] = {rx.fail_reason, rx.received, rx.programmed, ~rx.crc, rx.fail_at, rx.state};
+            if (req->offset >= sizeof fields / sizeof fields[0]) return;
+            reply->status = CLONE_OK;
+            reply->value  = fields[req->offset];
+            return;
+        }
     }
 }
 
@@ -174,7 +193,9 @@ void split_clone_rx_task(void) {
         clone_flash_program(STAGING + base, rx.page);
         const uint8_t *back = clone_flash() + STAGING + base;
         if (memcmp(back, rx.page, len)) {
-            rx.state = RX_FAILED;
+            rx.state       = RX_FAILED;
+            rx.fail_reason = CLONE_FAIL_READBACK;
+            rx.fail_at     = base;
         } else {
             rx.crc        = crc32_update(rx.crc, back, len);
             rx.programmed = rx.received;
@@ -200,6 +221,8 @@ static struct {
     uint8_t  last_op, last_status, retry_phase;
     uint16_t rpc_ok, rpc_failed;
     uint32_t peer_version;
+    // Receiver fields (CLONE_REPORT order) read at the last retry; 0xffffffff if unread.
+    uint32_t rx_fields[6];
 } tx;
 
 // A reply counts only if it is intact, answers this request and speaks our protocol.
@@ -222,7 +245,17 @@ static void put_u32(uint8_t *p, uint32_t v) {
         p[i] = (uint8_t)(v >> (8 * i));
 }
 
-void split_clone_tx_report(uint8_t out[SPLIT_CLONE_REPORT_BYTES]) {
+void split_clone_tx_report(uint8_t page, uint8_t out[SPLIT_CLONE_REPORT_BYTES]) {
+    if (page == 1) {
+        out[0] = (uint8_t)tx.rx_fields[0];
+        put_u32(out + 1, tx.rx_fields[1]);
+        put_u32(out + 5, tx.rx_fields[2]);
+        put_u32(out + 9, tx.rx_fields[3]);
+        put_u32(out + 13, tx.crc);
+        put_u32(out + 17, tx.rx_fields[4]);
+        out[21] = (uint8_t)tx.rx_fields[5];
+        return;
+    }
     out[0] = tx.phase;
     out[1] = tx.result;
     out[2] = tx.attempts;
@@ -254,6 +287,16 @@ static void enter(uint8_t phase, uint32_t now) {
 
 static enum split_clone_result retry(uint32_t now) {
     tx.retry_phase = tx.phase;
+    // Keep the receiver's view of the failure for the host before starting over;
+    // last_op/last_status keep describing the failing call.
+    const uint8_t op = tx.last_op, status = tx.last_status;
+    for (uint32_t field = 0; field < 6; ++field) {
+        split_clone_req_t   req = {0};
+        split_clone_reply_t reply;
+        tx.rx_fields[field] = call(&req, CLONE_REPORT, field, 0, &reply) && reply.status == CLONE_OK ? reply.value : UINT32_MAX;
+    }
+    tx.last_op     = op;
+    tx.last_status = status;
     if (++tx.attempts >= ATTEMPTS) return finish(CLONE_FAILED);
     enter(TX_BEGIN, now);
     return CLONE_RUNNING;

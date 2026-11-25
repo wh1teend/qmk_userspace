@@ -81,7 +81,7 @@ void split_clone_task(void) {
 bool split_clone_via_custom_value(uint8_t *data) {
     if (data[2] != WH1TEEND_SPLIT_CLONE_VIA_VALUE) return false;
     if (data[0] == WH1TEEND_VIA_GET_CUSTOM) {
-        split_clone_tx_report(data + 3);
+        split_clone_tx_report(data[3], data + 3);
     } else if (data[0] == WH1TEEND_VIA_SET_CUSTOM && data[3] == 1 && is_keyboard_master()) {
         split_clone_tx_restart();
     } else {
