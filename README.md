@@ -96,3 +96,8 @@ A half can only receive this way once it already runs bkboot and firmware with
 split clone, so the first such release goes to both halves separately. If the
 other half loses power mid-install, bkboot there waits for a USB update; plug
 that half in and update it from the configurator.
+
+Stock QMK's split RPC target copies request lengths and transaction ids from
+the link without bounds checks. `split_rpc_guard.c` replaces those two target
+callbacks before the split link starts, so a malformed RPC on the TRRS cable is
+dropped instead of overrunning the shared buffers.

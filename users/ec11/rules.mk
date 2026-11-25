@@ -5,6 +5,8 @@
 # physical key chord.
 SECURE_ENABLE = yes
 SRC += secure_toggle.c
+# QMK's split RPC target trusts lengths and ids from the TRRS link; validate them.
+SRC += split_rpc_guard.c
 
 # The RP2040 bootloader source defines a strong ROM reset routine. Select
 # QMK's custom hooks instead, and emit only the signed updater's app payload.

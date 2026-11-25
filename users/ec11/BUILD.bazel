@@ -20,3 +20,22 @@ cc_test(
     copts = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-UNDEBUG"],
     deps = [":split_clone_core"],
 )
+
+cc_library(
+    name = "split_rpc_guard",
+    testonly = True,
+    hdrs = [
+        "tests/host_qmk/crc.h",
+        "tests/host_qmk/transactions.h",
+    ],
+    includes = ["tests/host_qmk"],
+    textual_hdrs = ["split_rpc_guard.c"],
+)
+
+cc_test(
+    name = "test_split_rpc_guard",
+    size = "small",
+    srcs = ["tests/test_split_rpc_guard.c"],
+    copts = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-UNDEBUG"],
+    deps = [":split_rpc_guard"],
+)
