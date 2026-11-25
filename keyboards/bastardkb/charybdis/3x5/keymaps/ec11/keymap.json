@@ -1,4 +1,5 @@
 {
+    "config": {"keyboard_name": "Charybdis Nano EC11"},
     "modules": [
         "bastardkb/bk_pointing_device",
         "bastardkb/argos",
