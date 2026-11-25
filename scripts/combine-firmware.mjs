@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { APP_ADDRESS, MAX_IMAGE_SIZE, SIGNED_HEADER_SIZE } from './sign-firmware.mjs';
+import {
+    BKBOOT_FLASH_BASE as FLASH_BASE, BKBOOT_LOAD_ADDRESS as APP_ADDRESS, BKBOOT_MAX_IMAGE as MAX_IMAGE_SIZE,
+    BKBOOT_MIN_IMAGE, BKBOOT_PAGE_BYTES as PAGE, BKBOOT_STATE_A, BKFW_BOARD_OFFSET, BKFW_DIGEST_OFFSET,
+    BKFW_FORMAT, BKFW_FORMAT_OFFSET, BKFW_HEADER_BYTES as SIGNED_HEADER_SIZE,
+    BKFW_IMAGE_SIZE_OFFSET, BKFW_LOAD_ADDRESS_OFFSET, BKFW_MAGIC,
+} from './protocol.generated.mjs';
 
 const BLOCK = 512;
-const PAGE = 256;
-const FLASH_BASE = 0x10000000;
-const STATE_ADDRESS = 0x1000e000;
+const STATE_ADDRESS = FLASH_BASE + BKBOOT_STATE_A;
 const FAMILY = 0xe48bff56; // RP2040
 
 function pageBlock(address, payload) {
@@ -25,9 +28,11 @@ function pageBlock(address, payload) {
 
 export function combineFirmware(bootloader, firmware) {
     const image = firmware.subarray(SIGNED_HEADER_SIZE);
-    if (image.length < 8 || image.length > MAX_IMAGE_SIZE || firmware.toString('ascii', 0, 4) !== 'BKFW' ||
-        firmware[4] !== 1 || firmware.readUInt32LE(12) !== image.length || firmware.readUInt32LE(16) !== APP_ADDRESS ||
-        !firmware.subarray(20, 52).equals(createHash('sha256').update(image).digest())) {
+    if (image.length < BKBOOT_MIN_IMAGE || image.length > MAX_IMAGE_SIZE ||
+        firmware.toString('ascii', 0, BKFW_FORMAT_OFFSET) !== BKFW_MAGIC || firmware[BKFW_FORMAT_OFFSET] !== BKFW_FORMAT ||
+        firmware.readUInt32LE(BKFW_IMAGE_SIZE_OFFSET) !== image.length ||
+        firmware.readUInt32LE(BKFW_LOAD_ADDRESS_OFFSET) !== APP_ADDRESS ||
+        !firmware.subarray(BKFW_DIGEST_OFFSET, BKFW_BOARD_OFFSET).equals(createHash('sha256').update(image).digest())) {
         throw new Error('Invalid BKFW v1 app image');
     }
     if (!bootloader.length || bootloader.length % BLOCK) throw new Error('Invalid bootloader UF2 length');

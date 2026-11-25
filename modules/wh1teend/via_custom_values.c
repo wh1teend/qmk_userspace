@@ -5,6 +5,8 @@
 #include "via.h"
 
 #ifdef BKBOOT_ENABLE
+#    include <string.h>
+#    include "common/protocol_generated.h"
 #    include "bootloader.h"
 #    include "deferred_exec.h"
 
@@ -24,14 +26,12 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
     }
     if (length == RAW_EPSIZE && data[1] == id_custom_channel) {
 #ifdef BKBOOT_ENABLE
-        if (data[2] == 0x80) {
+        if (data[2] == WH1TEEND_BKBOOT_VIA_VALUE) {
             if (data[0] == id_custom_get_value) {
-                data[3] = 'B';
-                data[4] = 'K';
-                data[5] = 'B';
-                data[6] = 1;
-            } else if (data[0] != id_custom_set_value || data[3] != 1 ||
-                       defer_exec(100, reboot_to_bkboot, NULL) == INVALID_DEFERRED_TOKEN) {
+                static const uint8_t capability[] = WH1TEEND_BKBOOT_VIA_CAPABILITY;
+                memcpy(data + 3, capability, sizeof capability);
+            } else if (data[0] != id_custom_set_value || data[3] != WH1TEEND_BKBOOT_VIA_ENTER ||
+                       defer_exec(WH1TEEND_BKBOOT_VIA_DELAY_MS, reboot_to_bkboot, NULL) == INVALID_DEFERRED_TOKEN) {
                 // The delay lets VIA send the reply before USB disconnects.
                 data[0] = id_unhandled;
             }
