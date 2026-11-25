@@ -20,3 +20,4 @@ export QMK_HOME="$PWD" QMK_USERSPACE="$userspace"
 for size in 3x6 3x5; do
     qmk compile -j 1 -kb "bastardkb/charybdis/$size/splinktegrated_rev1" -km ec11 -e "BUILD_DIR=$userspace/.build"
 done
+sh "$userspace/scripts/audit-bkboot-elf.sh" "$userspace"/.build/*_ec11.elf

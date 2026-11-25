@@ -9,9 +9,12 @@ tasks:
       runInCI: false
 
   test:
-    command: ['bazelisk', 'test', '//firmware/qmk/modules/wh1teend:host_tests']
+    script: |
+      bazelisk test //firmware/qmk/modules/wh1teend:host_tests &&
+      node --test firmware/qmk/scripts/*.test.mjs
     inputs:
       - 'modules/wh1teend/**/*'
+      - 'scripts/**/*'
       - '/firmware/qmk'
       - '/MODULE.bazel'
       - '/MODULE.bazel.lock'
