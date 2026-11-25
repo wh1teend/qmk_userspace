@@ -1,0 +1,22 @@
+language: c
+
+tasks:
+  build:
+    command: ['sh', 'build-ec11.sh']
+    options:
+      # The external QMK checkout and SDK are not workspace inputs.
+      cache: false
+      runInCI: false
+
+  test:
+    command: ['bazelisk', 'test', '//firmware/qmk/modules/wh1teend:host_tests']
+    inputs:
+      - 'modules/wh1teend/**/*'
+      - '/firmware/qmk'
+      - '/MODULE.bazel'
+      - '/MODULE.bazel.lock'
+      - '/.bazelversion'
+    options:
+      # Git in the workspace sees a gitlink, not the submodule source files.
+      cache: false
+      runFromWorkspaceRoot: true

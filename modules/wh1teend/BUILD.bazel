@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+# The existing host fixtures supply the runtime declarations and implementations.
+genrule(
+    name = "host_qmk_headers",
+    srcs = ["@qmk_keycodes//file"],
+    outs = ["host_qmk/" + hdr for hdr in [
+        "action.h",
+        "action_layer.h",
+        "action_tapping.h",
+        "argos.h",
+        "community_modules.h",
+        "dynamic_keymap.h",
+        "eeconfig.h",
+        "eeprom.h",
+        "keyboard.h",
+        "keycode_config.h",
+        "keycodes.h",
+        "nvm_eeprom_eeconfig_internal.h",
+        "nvm_eeprom_via_internal.h",
+        "os_detection.h",
+        "raw_hid.h",
+        "timer.h",
+        "usb_descriptor.h",
+        "via.h",
+    ]],
+    cmd = "touch $(OUTS) && cp $(location @qmk_keycodes//file) $(RULEDIR)/host_qmk/keycodes.h",
+)
+
+cc_library(
+    name = "host_qmk_includes",
+    testonly = True,
+    hdrs = [":host_qmk_headers"],
+    includes = ["host_qmk"],
+    # The layer metadata and text slot fixtures include the .c files directly.
+    textual_hdrs = [
+        "firmware_limits.h",
+        "hid_events.c",
+        "hid_events.h",
+        "layer_meta/layer_meta.c",
+        "layer_meta/post_config.h",
+        "tap_hold/post_config.h",
+        "text_slots/introspection.h",
+        "text_slots/text_slots.c",
+        "via_custom_values.c",
+        "via_custom_values.h",
+    ],
+)
+
+_HOST_COPTS = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-UNDEBUG"]
+
+cc_test(
+    name = "test_layer_meta",
+    size = "small",
+    srcs = ["layer_meta/tests/test_layer_meta.c"],
+    copts = _HOST_COPTS,
+    deps = [":host_qmk_includes"],
+)
+
+cc_test(
+    name = "test_text_slots",
+    size = "small",
+    srcs = ["text_slots/tests/test_text_slots.c"],
+    copts = _HOST_COPTS,
+    deps = [":host_qmk_includes"],
+)
+
+cc_test(
+    name = "test_typing_profiles",
+    size = "small",
+    srcs = [
+        "os_profile/os_profile.c",
+        "tap_hold/tap_hold.c",
+        "tests/qmk_stubs.h",
+        "tests/test_typing_profiles.c",
+        "via_custom_values.c",
+    ],
+    copts = _HOST_COPTS + ["-Wno-unused-parameter", "-include", "$(location tests/qmk_stubs.h)"],
+    deps = [":host_qmk_includes"],
+)
+
+test_suite(
+    name = "host_tests",
+    tests = [
+        ":test_layer_meta",
+        ":test_text_slots",
+        ":test_typing_profiles",
+    ],
+)

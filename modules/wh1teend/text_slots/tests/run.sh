@@ -12,7 +12,7 @@ stubs=$(mktemp -d)
 trap 'rm -rf "$stubs"' EXIT
 
 # The test translation unit supplies QMK's runtime API; use QMK's real keycodes.h.
-for header in community_modules.h eeprom.h nvm_eeprom_eeconfig_internal.h nvm_eeprom_via_internal.h raw_hid.h usb_descriptor.h via.h; do
+for header in community_modules.h dynamic_keymap.h eeprom.h nvm_eeprom_eeconfig_internal.h nvm_eeprom_via_internal.h raw_hid.h usb_descriptor.h via.h; do
     touch "$stubs/$header"
 done
 

@@ -9,3 +9,6 @@
 *.hex
 *.bin
 *.uf2
+
+# QMK build intermediates
+/.build/
