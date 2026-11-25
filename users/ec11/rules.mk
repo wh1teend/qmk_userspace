@@ -13,6 +13,12 @@ MCU_LDSCRIPT = RP2040_BKBOOT_APP
 override LDSCRIPT := $(USER_PATH)/$(MCU_LDSCRIPT).ld
 LDFLAGS += -L$(TOP_DIR)/platforms/chibios/boards/common/ld
 FIRMWARE_FORMAT = bin
-SRC += bkboot.c
-OPT_DEFS += -DBKBOOT_ENABLE
+ifeq ($(strip $(BKBOOT_ROM_ESCAPE)), yes)
+    # Signed escape app: VIA reboot enters the RP2040 ROM bootloader (bkboot_rom_escape.c).
+    SRC += bkboot_rom_escape.c
+    OPT_DEFS += -DWH1TEEND_BOOTSEL_VIA_ENABLE
+else
+    SRC += bkboot.c
+    OPT_DEFS += -DBKBOOT_ENABLE
+endif
 DEFERRED_EXEC_ENABLE = yes
