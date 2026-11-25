@@ -56,8 +56,17 @@ node scripts/combine-firmware.mjs path/to/bkboot.uf2 update.bkfw first-install.u
 
 Use the matching board ID and binary for 3x5. The signing tool expects the PEM
 in `BKBOOT_SIGNING_KEY`; only the signed package is written. The combined UF2
-installs bootloader, app and signed header via physical BOOT. Subsequent signed
-updates use only the `.bkfw` through the configurator.
+installs bootloader, app and signed header from the RP2040 boot ROM. Write it
+with a verifying flasher (the configurator's `/firmware` page or
+`picotool load -v`): a plain Finder/`cp` copy to `RPI-RP2` once left bkboot
+without a valid app on macOS. Subsequent signed updates use only the `.bkfw`
+through the configurator.
+
+Boards whose BOOT button is not reachable (e.g. a Splinky under an Elite-C
+holder) cannot enter the boot ROM once bkboot is installed. Building with
+`-e BKBOOT_ROM_ESCAPE=yes` produces an app whose VIA reboot enters the boot ROM
+instead; signed and installed through bkboot, it lets the configurator flash
+unsigned firmware again. Do not publish it as a regular update.
 
 For local integration verification, with CMake and an initialized Pico SDK
 1.5.1 on hand:
