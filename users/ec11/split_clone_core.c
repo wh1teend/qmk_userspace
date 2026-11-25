@@ -1,6 +1,7 @@
 // Copyright 2026 wh1teend
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <stddef.h>
 #include <string.h>
 #include "split_clone.h"
 #include "../../modules/wh1teend/common/protocol_generated.h"
@@ -11,6 +12,7 @@
 #define HEADER WH1TEEND_BKFW_HEADER_BYTES
 
 _Static_assert(SPLIT_CLONE_REQ_HEAD + SPLIT_CLONE_DATA_BYTES == sizeof(split_clone_req_t), "request layout");
+_Static_assert(offsetof(split_clone_req_t, check) == 8 && offsetof(split_clone_reply_t, check) == 12, "checks cover the bytes before them");
 _Static_assert(HEADER + WH1TEEND_BKBOOT_MAX_IMAGE <= WH1TEEND_BKBOOT_STAGING_BYTES, "a whole package fits in staging");
 
 #define POLL_MS 50
@@ -36,6 +38,15 @@ static uint32_t crc32_update(uint32_t crc, const uint8_t *data, uint32_t len) {
             crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
     }
     return crc;
+}
+
+static uint32_t req_check(const split_clone_req_t *req) {
+    const uint32_t len = req->len <= SPLIT_CLONE_DATA_BYTES ? req->len : 0;
+    return ~crc32_update(crc32_update(UINT32_MAX, (const uint8_t *)req, offsetof(split_clone_req_t, check)), req->data, len);
+}
+
+static uint32_t reply_check(const split_clone_reply_t *reply) {
+    return ~crc32_update(UINT32_MAX, (const uint8_t *)reply, offsetof(split_clone_reply_t, check));
 }
 
 // Size of the installed package (header + image), or 0 without a bkboot header.
@@ -74,9 +85,8 @@ static struct {
     uint8_t          page[PAGE];
 } rx;
 
-void split_clone_rx_handle(const split_clone_req_t *req, uint8_t req_len, split_clone_reply_t *reply) {
+static void rx_handle(const split_clone_req_t *req, uint8_t req_len, split_clone_reply_t *reply) {
     *reply = (split_clone_reply_t){.magic = SPLIT_CLONE_MAGIC, .op = req->op, .tag = req->tag, .status = CLONE_ERROR};
-    if (req_len < SPLIT_CLONE_REQ_HEAD) return;
     switch (req->op) {
         case CLONE_PROBE:
             reply->status = CLONE_OK;
@@ -141,6 +151,16 @@ void split_clone_rx_handle(const split_clone_req_t *req, uint8_t req_len, split_
     }
 }
 
+void split_clone_rx_handle(const split_clone_req_t *req, uint8_t req_len, split_clone_reply_t *reply) {
+    if (req_len >= SPLIT_CLONE_REQ_HEAD && req->check == req_check(req)) {
+        rx_handle(req, req_len, reply);
+    } else {
+        *reply = (split_clone_reply_t){.magic = SPLIT_CLONE_MAGIC, .op = req->op, .tag = req->tag, .status = CLONE_BUSY};
+    }
+    reply->protocol = SPLIT_CLONE_PROTOCOL;
+    reply->check    = reply_check(reply);
+}
+
 void split_clone_rx_task(void) {
     clone_lock();
     if (rx.state == RX_ERASE) {
@@ -176,14 +196,49 @@ static struct {
     uint8_t                 phase, tag, attempts;
     uint32_t                total, version, crc, next, since, last;
     enum split_clone_result result;
+    // Diagnostics only (split_clone_tx_report).
+    uint8_t  last_op, last_status, retry_phase;
+    uint16_t rpc_ok, rpc_failed;
+    uint32_t peer_version;
 } tx;
 
+// A reply counts only if it is intact, answers this request and speaks our protocol.
 static bool call(split_clone_req_t *req, uint8_t op, uint32_t offset, uint8_t len, split_clone_reply_t *reply) {
-    req->op     = op;
-    req->tag    = ++tx.tag;
-    req->len    = len;
-    req->offset = offset;
-    return clone_rpc(req, SPLIT_CLONE_REQ_HEAD + len, reply) && reply->magic == SPLIT_CLONE_MAGIC && reply->op == op && reply->tag == req->tag;
+    req->op        = op;
+    req->tag       = ++tx.tag;
+    req->len       = len;
+    req->reserved  = 0;
+    req->offset    = offset;
+    req->check     = req_check(req);
+    const bool ok  = clone_rpc(req, SPLIT_CLONE_REQ_HEAD + len, reply) && reply->magic == SPLIT_CLONE_MAGIC && reply->check == reply_check(reply) && reply->protocol == SPLIT_CLONE_PROTOCOL && reply->op == op && reply->tag == req->tag;
+    tx.last_op     = op;
+    tx.last_status = ok ? reply->status : 0xff;
+    ok ? ++tx.rpc_ok : ++tx.rpc_failed;
+    return ok;
+}
+
+static void put_u32(uint8_t *p, uint32_t v) {
+    for (unsigned i = 0; i < 4; ++i)
+        p[i] = (uint8_t)(v >> (8 * i));
+}
+
+void split_clone_tx_report(uint8_t out[SPLIT_CLONE_REPORT_BYTES]) {
+    out[0] = tx.phase;
+    out[1] = tx.result;
+    out[2] = tx.attempts;
+    out[3] = tx.retry_phase;
+    out[4] = tx.last_op;
+    out[5] = tx.last_status;
+    put_u32(out + 6, tx.version);
+    put_u32(out + 10, tx.peer_version);
+    put_u32(out + 14, tx.next);
+    put_u32(out + 18, tx.total);
+    out[22] = (uint8_t)tx.rpc_ok, out[23] = (uint8_t)(tx.rpc_ok >> 8);
+    out[24] = (uint8_t)tx.rpc_failed, out[25] = (uint8_t)(tx.rpc_failed >> 8);
+}
+
+void split_clone_tx_restart(void) {
+    memset(&tx, 0, sizeof tx);
 }
 
 static enum split_clone_result finish(enum split_clone_result result) {
@@ -198,6 +253,7 @@ static void enter(uint8_t phase, uint32_t now) {
 }
 
 static enum split_clone_result retry(uint32_t now) {
+    tx.retry_phase = tx.phase;
     if (++tx.attempts >= ATTEMPTS) return finish(CLONE_FAILED);
     enter(TX_BEGIN, now);
     return CLONE_RUNNING;
@@ -222,6 +278,7 @@ enum split_clone_result split_clone_tx_task(void) {
     switch (tx.phase) {
         case TX_PROBE:
             if (call(&req, CLONE_PROBE, 0, 0, &reply) && reply.status == CLONE_OK) {
+                tx.peer_version = reply.value;
                 if (reply.value >= tx.version) return finish(CLONE_NOT_NEEDED);
                 tx.crc = UINT32_MAX;
                 for (uint32_t off = 0; off < tx.total; off += SPLIT_CLONE_DATA_BYTES) {

@@ -12,8 +12,8 @@ static uint8_t             flashes[2][FLASH_BYTES];
 static int                 side;
 static uint32_t            now_ms, down_until;
 static bool                link_up, no_handler, install_on_reboot;
-static unsigned            rpc_count, reboots, drop_every, stale_every;
-static uint32_t            flip_at;
+static unsigned            rpc_count, reboots, drop_every, stale_every, corrupt_every;
+static uint32_t            stuck_page;
 static split_clone_reply_t shared_reply; // the other half's RPC reply buffer
 
 const uint8_t *clone_flash(void) {
@@ -34,6 +34,10 @@ void clone_flash_program(uint32_t off, const uint8_t page[256]) {
     for (unsigned i = 0; i < PAGE; ++i) {
         assert((flashes[1][off + i] & page[i]) == page[i]); // NOR only clears bits
         flashes[1][off + i] &= page[i];
+    }
+    if (off == stuck_page) {
+        flashes[1][off] = 0xff; // this page fails its read-back once
+        stuck_page      = 0;
     }
 }
 
@@ -65,22 +69,21 @@ bool clone_rpc(const split_clone_req_t *req, uint8_t len, split_clone_reply_t *r
     if (drop_every && rpc_count % drop_every == 0) return false;
     if (!no_handler && !(stale_every && rpc_count % stale_every == 0)) {
         split_clone_req_t copy = *req;
-        // Corrupt the copy the receiver will accept, not one it answers BUSY to.
-        if (flip_at && req->op == CLONE_DATA && req->offset == flip_at && rx.received == flip_at && !rx.page_full) {
-            copy.data[0] ^= 1; // one byte corrupted on the wire
-            flip_at = 0;
+        // The wire damages a request (payload or offset) on its way in.
+        if (corrupt_every && rpc_count % corrupt_every == 0) {
+            if (req->op == CLONE_DATA)
+                copy.data[rpc_count % req->len] ^= 0x10;
+            else
+                copy.offset ^= 1;
         }
         side = 1;
         split_clone_rx_handle(&copy, len, &shared_reply);
         side = 0;
     }
     *reply = shared_reply;
+    // ...or the reply on its way back.
+    if (corrupt_every && rpc_count % corrupt_every == 1) reply->value ^= 0x40;
     return true;
-}
-
-static void put_u32(uint8_t *p, uint32_t v) {
-    for (unsigned i = 0; i < 4; ++i)
-        p[i] = (uint8_t)(v >> (8 * i));
 }
 
 static void install(int half, uint32_t version) {
@@ -103,7 +106,7 @@ static void reset(uint32_t usb_version, uint32_t other_version) {
     if (other_version) install(1, other_version);
     side       = 0;
     now_ms     = 1000;
-    down_until = rpc_count = reboots = drop_every = stale_every = flip_at = 0;
+    down_until = rpc_count = reboots = drop_every = stale_every = corrupt_every = stuck_page = 0;
     link_up = install_on_reboot = true;
     no_handler                  = false;
 }
@@ -155,9 +158,14 @@ int main(void) {
     stale_every = 11;
     assert(run(3) == CLONE_DONE && reboots == 1 && other_has(5));
 
-    // A byte corrupted on the wire fails the CRC at COMMIT; the retry succeeds.
+    // Damaged requests and replies in both directions are caught by their CRC and repeated.
     reset(5, 4);
-    flip_at = 4096;
+    corrupt_every = 5;
+    assert(run(1) == CLONE_DONE && tx.attempts == 0 && reboots == 1 && other_has(5));
+
+    // A page that does not read back as written fails the transfer; the retry succeeds.
+    reset(5, 4);
+    stuck_page = STAGING + 4096;
     assert(run(1) == CLONE_DONE && tx.attempts == 1 && reboots == 1 && other_has(5));
 
     // bkboot rejects the package: the other half comes back on its old version.

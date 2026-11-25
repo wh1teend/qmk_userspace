@@ -48,6 +48,11 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             return;
         }
 #endif
+#ifdef BKBOOT_ENABLE
+        if (split_clone_via_custom_value(data)) {
+            return;
+        }
+#endif
 #ifdef COMMUNITY_MODULE_LAYER_META_ENABLE
         if (layer_meta_via_custom_value(data)) {
             return;

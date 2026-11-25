@@ -14,6 +14,6 @@
 // Tells the other half to play the on/off light effect; split clone streams
 // the signed package to the other half (split_clone.h).
 #define SPLIT_TRANSACTION_IDS_USER RPC_ID_USER_SECURE_FX, RPC_ID_USER_SPLIT_CLONE
-// One split clone DATA request (8-byte head + 128 bytes). Probes stay small, so
-// a half with the default 32-byte buffer is never overrun.
-#define RPC_M2S_BUFFER_SIZE 136
+// One split clone DATA request (12-byte head + 128 bytes). Probes stay small,
+// so a half with the default 32-byte buffer is never overrun.
+#define RPC_M2S_BUFFER_SIZE 140
