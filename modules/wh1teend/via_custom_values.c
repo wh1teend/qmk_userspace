@@ -4,6 +4,36 @@
 #include "usb_descriptor.h"
 #include "via.h"
 
+// bkboot builds reboot into the signed updater; others into the RP2040 ROM bootloader.
+#if defined(BKBOOT_ENABLE)
+#    define WH1TEEND_BOOT_VIA_CAPABILITY WH1TEEND_BKBOOT_VIA_CAPABILITY
+#elif defined(WH1TEEND_BOOTSEL_VIA_ENABLE)
+#    define WH1TEEND_BOOT_VIA_CAPABILITY WH1TEEND_ROM_BOOTSEL_VIA_CAPABILITY
+#endif
+
+#ifdef WH1TEEND_BOOT_VIA_CAPABILITY
+#    include <string.h>
+#    include "bootloader.h"
+#    include "deferred_exec.h"
+
+static uint32_t reboot_to_bootloader(uint32_t trigger_time, void *cb_arg) {
+    (void)trigger_time;
+    (void)cb_arg;
+    bootloader_jump();
+    return 0;
+}
+
+static void boot_via_custom_value(uint8_t *data) {
+    if (data[0] == WH1TEEND_VIA_GET_CUSTOM) {
+        static const uint8_t capability[] = WH1TEEND_BOOT_VIA_CAPABILITY;
+        memcpy(data + 3, capability, sizeof capability);
+    } else if (data[0] != WH1TEEND_VIA_SET_CUSTOM || data[3] != WH1TEEND_BKBOOT_VIA_ENTER || defer_exec(WH1TEEND_BKBOOT_VIA_DELAY_MS, reboot_to_bootloader, NULL) == INVALID_DEFERRED_TOKEN) {
+        // The delay lets VIA send the reply before USB disconnects.
+        data[0] = WH1TEEND_VIA_UNHANDLED;
+    }
+}
+#endif
+
 _Static_assert(RAW_EPSIZE == WH1TEEND_REPORT_SIZE, "Custom values require a full raw HID report");
 _Static_assert(id_custom_channel == WH1TEEND_VIA_CUSTOM_CHANNEL && id_custom_get_value == WH1TEEND_VIA_GET_CUSTOM && id_custom_set_value == WH1TEEND_VIA_SET_CUSTOM && id_unhandled == WH1TEEND_VIA_UNHANDLED, "QMK VIA custom header changed");
 
@@ -12,6 +42,12 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
         return;
     }
     if (length == WH1TEEND_REPORT_SIZE && data[1] == WH1TEEND_VIA_CUSTOM_CHANNEL) {
+#ifdef WH1TEEND_BOOT_VIA_CAPABILITY
+        if (data[2] == WH1TEEND_BKBOOT_VIA_VALUE) {
+            boot_via_custom_value(data);
+            return;
+        }
+#endif
 #ifdef COMMUNITY_MODULE_LAYER_META_ENABLE
         if (layer_meta_via_custom_value(data)) {
             return;

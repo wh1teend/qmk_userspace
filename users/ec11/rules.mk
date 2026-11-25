@@ -5,3 +5,7 @@
 # physical key chord.
 SECURE_ENABLE = yes
 SRC += secure_toggle.c
+
+# VIA custom value 0x80 reboots into the RP2040 ROM bootloader (modules/wh1teend/via_custom_values.c).
+OPT_DEFS += -DWH1TEEND_BOOTSEL_VIA_ENABLE
+DEFERRED_EXEC_ENABLE = yes
