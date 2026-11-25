@@ -22,7 +22,7 @@ for elf do
     if printf '%s\n' "$disassembly" | grep -Eiq '\.word[[:space:]]+0x0*4255([[:space:]]|$)|#(0x4255|16981)([^[:xdigit:]]|$)'; then
         fail 'RP2040 ROM USB BOOT lookup code found'
     fi
-    for hook in reset_keyboard bootmagic_scan reboot_to_bkboot; do
+    for hook in reset_keyboard bootmagic_scan reboot_to_bootloader; do
         disassemble "$hook" | grep -q '<bootloader_jump>' || fail "$hook does not route to bkboot"
     done
     reset=$(disassemble bootloader_jump)
