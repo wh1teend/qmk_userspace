@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "keycodes.h"
 
 #define MATRIX_ROWS 8
 #define MATRIX_COLS 6
@@ -17,7 +18,6 @@
 #define TAPPING_TERM 200
 #define QUICK_TAP_TERM 175
 #define ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(a, b, c) _Static_assert(a == 1, "Wrong module API")
-#define IS_QK_TAP_DANCE(code) ((code) >= 0x5700 && (code) <= 0x57ff)
 
 #include "../tap_hold/post_config.h"
 

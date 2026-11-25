@@ -10,5 +10,7 @@
 *.bin
 *.uf2
 *.bkfw
-/.build/
 /dist-dev/
+
+# QMK build intermediates
+/.build/
