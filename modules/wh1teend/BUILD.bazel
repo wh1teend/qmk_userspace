@@ -11,7 +11,9 @@ genrule(
         "action_layer.h",
         "action_tapping.h",
         "argos.h",
+        "bootloader.h",
         "community_modules.h",
+        "deferred_exec.h",
         "dynamic_keymap.h",
         "eeconfig.h",
         "eeprom.h",
@@ -82,9 +84,18 @@ cc_test(
     deps = [":host_qmk_includes"],
 )
 
+cc_test(
+    name = "test_boot_via",
+    size = "small",
+    srcs = ["tests/test_boot_via.c"],
+    copts = _HOST_COPTS,
+    deps = [":host_qmk_includes"],
+)
+
 test_suite(
     name = "host_tests",
     tests = [
+        ":test_boot_via",
         ":test_layer_meta",
         ":test_text_slots",
         ":test_typing_profiles",
