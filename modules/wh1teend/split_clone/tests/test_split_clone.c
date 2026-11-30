@@ -147,6 +147,7 @@ int main(void) {
     // Identical images: one probe, nothing erased.
     reset(90112, 5, 90112, 5);
     assert(run(1) == CLONE_NOT_NEEDED && rpc_count == 1 && flashes[1][STAGING] == 0);
+    assert(split_clone_light(true) == CLONE_LIGHT_OFF && split_clone_light(false) == CLONE_LIGHT_OFF);
     // A shorter UF2 over a longer one leaves the old tail in flash: it is not part of the image.
     reset(81920, 5, 81920, 5);
     memset(flashes[0] + 81920, 0xa5, 8192);
@@ -158,6 +159,7 @@ int main(void) {
     reset(90112, 5, 90112, 4);
     boards[1] = 0x9999;
     assert(run(1) == CLONE_FAILED && rpc_count == 1 && installs == 0 && flashes[1][STAGING] == 0);
+    assert(split_clone_light(true) == CLONE_LIGHT_FAILED && split_clone_light(false) == CLONE_LIGHT_OFF);
 
     // A lone half, or a half whose firmware has no split clone, gives up quietly.
     reset(90112, 5, 90112, 4);
@@ -170,7 +172,18 @@ int main(void) {
     // Any difference is cloned, older or newer: staged, installed once, verified by ID.
     reset(90112, 5, 90112, 4);
     assert(run(1) == CLONE_DONE && installs == 1 && other_matches());
-    // ...and only the image travels, never the old tail behind it.
+    // Both halves light up while the image travels; the USB half goes dark once it is done.
+    reset(90112, 5, 90112, 4);
+    while (tx.phase != TX_SEND) {
+        ++now_ms;
+        split_clone_tx_task();
+        side = 1;
+        split_clone_rx_task();
+        side = 0;
+    }
+    assert(split_clone_light(true) == CLONE_LIGHT_WORKING && split_clone_light(false) == CLONE_LIGHT_WORKING);
+    assert(run(1) == CLONE_DONE && split_clone_light(true) == CLONE_LIGHT_OFF);
+    // Only the image travels, never an old tail behind it.
     reset(81920, 5, 81920, 4);
     memset(flashes[0] + 81920, 0xa5, 8192);
     assert(run(1) == CLONE_DONE && installs == 1 && other_matches() && flashes[1][81920] != 0xa5 && flashes[1][STAGING + 81920] != 0xa5);
@@ -204,6 +217,7 @@ int main(void) {
     assert(run(1) == CLONE_FAILED && installs == 0 && !other_matches());
     split_clone_tx_report(1, report);
     assert(report[0] == CLONE_FAIL_IMAGE);
+    assert(split_clone_light(true) == CLONE_LIGHT_FAILED && split_clone_light(false) == CLONE_LIGHT_FAILED);
 
     puts("split clone tests passed");
     return 0;

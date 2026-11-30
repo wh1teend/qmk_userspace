@@ -93,5 +93,15 @@ void split_clone_tx_report(uint8_t page, uint8_t out[SPLIT_CLONE_REPORT_BYTES]);
 // Run the sender again from the version probe.
 void split_clone_tx_restart(void);
 
+// What this half's LEDs show: WORKING from BEGIN until the sender is done (or,
+// on the receiver, until it resets into the new image), FAILED once the sender
+// gave up or the receiver refused the image. The sender's FAILED stays until a
+// restart (VIA or replug); a receiver retried by the sender lights WORKING again.
+enum split_clone_light { CLONE_LIGHT_OFF, CLONE_LIGHT_WORKING, CLONE_LIGHT_FAILED };
+enum split_clone_light split_clone_light(bool sender);
+
+// split_rpc_guard.c: validate split RPCs from the link; call before the split link starts.
+void split_rpc_guard_install(void);
+
 // VIA GET reports the sender state; SET with 1 restarts it on the USB half.
 bool split_clone_via_custom_value(uint8_t *data);

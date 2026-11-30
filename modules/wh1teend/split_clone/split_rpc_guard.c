@@ -6,9 +6,9 @@
 // lengths into the transaction table unchecked, so the next PUT_RPC_REQ_DATA
 // can overrun rpc_m2s_buffer, and slave_rpc_exec_callback indexes the table
 // with a signed id it only bounds from above. Anything on the TRRS cable could
-// use that to run code on this half before any handler or bkboot sees it.
-// These replacements validate both steps; they are installed before the split
-// thread starts (keyboard_pre_init_user runs before split_post_init).
+// use that to run code on this half before any handler sees it, and split clone
+// writes what it receives over that link into flash. These replacements validate
+// both steps; split_clone.c installs them from keyboard_pre_init, before split_post_init.
 
 #include <string.h>
 #include "transactions.h"
@@ -45,7 +45,7 @@ static void guarded_rpc_exec(uint8_t in_len, const void *in_data, uint8_t out_le
     }
 }
 
-void keyboard_pre_init_user(void) {
+void split_rpc_guard_install(void) {
     split_transaction_table[PUT_RPC_INFO].slave_callback = guarded_rpc_info;
     split_transaction_table[EXECUTE_RPC].slave_callback  = guarded_rpc_exec;
 }

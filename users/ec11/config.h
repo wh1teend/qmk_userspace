@@ -11,7 +11,12 @@
 // (secure_toggle.c reports key activity; QMK itself does not).
 #define SECURE_IDLE_TIMEOUT 600000
 
-// Tells the other half to play the on/off light effect. The split_clone module
-// adds its RPC and split_transaction_ids.h the fencepost that pins the table
-// size, then gives every entry its permanent number.
-#define SPLIT_TRANSACTION_IDS_USER RPC_ID_USER_SECURE_FX
+// Tells the other half to play the on/off light effect. Slot 30 closes the
+// table at 31 entries: the split_clone module pins its RPC there, so without
+// that module a fencepost takes it (split_transaction_ids.h gives every entry
+// its permanent number).
+#ifdef COMMUNITY_MODULE_SPLIT_CLONE_ENABLE
+#    define SPLIT_TRANSACTION_IDS_USER RPC_ID_USER_SECURE_FX
+#else
+#    define SPLIT_TRANSACTION_IDS_USER RPC_ID_USER_SECURE_FX, SPLIT_TRANSACTION_RESERVED_30
+#endif

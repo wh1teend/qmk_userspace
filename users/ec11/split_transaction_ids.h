@@ -7,7 +7,8 @@
  * Fixed split transaction IDs. Adapted from Quentin LEBASTARD's
  * modules/bastardkb/argos/split_transaction_ids.h in
  * https://github.com/bstiq/qmk_userspace_bstiq: IDs 0-20 match his table,
- * 21-22 are this userspace's RPCs, and his 25 (split flash) stays unused here.
+ * 21 is this userspace's RPC, and 30 belongs to the split_clone module, which
+ * pins it itself; without that module config.h puts a fencepost there.
  *
  * QMK numbers split transactions by their position in an enum whose entries
  * depend on enabled features, so toggling a split feature used to renumber
@@ -64,13 +65,6 @@
 #    if defined(SPLIT_TRANSACTION_IDS_MODULE_BK_POINTING_DEVICE) || defined(SPLIT_TRANSACTION_IDS_MODULE_ARGOS) || defined(SPLIT_TRANSACTION_IDS_MODULE_TEXT_SLOTS) || defined(SPLIT_TRANSACTION_IDS_MODULE_LAYER_META) || defined(SPLIT_TRANSACTION_IDS_MODULE_TAP_HOLD) || defined(SPLIT_TRANSACTION_IDS_MODULE_OS_PROFILE)
 #        error "Fixed split IDs: community module transactions need explicit permanent IDs"
 #    endif
-/* Modules come after _USER, so the fencepost must follow split clone's RPC, the
-   only module transaction. Its module config.h defines the bare entry. */
-#    if !defined(COMMUNITY_MODULE_SPLIT_CLONE_ENABLE)
-#        error "Fixed split IDs: the split_clone module carries the table's fencepost"
-#    endif
-#    undef SPLIT_TRANSACTION_IDS_MODULE_SPLIT_CLONE
-#    define SPLIT_TRANSACTION_IDS_MODULE_SPLIT_CLONE RPC_ID_SPLIT_CLONE, SPLIT_TRANSACTION_RESERVED_30
 
 /* Permanent values. */
 #    define BK_TID_GET_SLAVE_MATRIX_CHECKSUM 0
@@ -95,8 +89,8 @@
 #    define BK_TID_RPC_ID_RGB_SYNC 19
 #    define BK_TID_RPC_ID_LED_MATRIX_SYNC 20
 #    define BK_TID_RPC_ID_USER_SECURE_FX 21
-#    define BK_TID_RPC_ID_SPLIT_CLONE 22
-/* 23-29 are reserved; 30 is a fencepost that fixes NUM_TOTAL_TRANSACTIONS at 31. */
+/* 22-29 are reserved; 30 is split clone's RPC or the fencepost, which keeps
+   NUM_TOTAL_TRANSACTIONS at 31 either way. */
 #    define BK_TID_RESERVED_30 30
 #    define BK_TID_NUM_TOTAL_TRANSACTIONS 31
 
@@ -122,7 +116,6 @@
 #    define RPC_ID_RGB_SYNC RPC_ID_RGB_SYNC = BK_TID_RPC_ID_RGB_SYNC
 #    define RPC_ID_LED_MATRIX_SYNC RPC_ID_LED_MATRIX_SYNC = BK_TID_RPC_ID_LED_MATRIX_SYNC
 #    define RPC_ID_USER_SECURE_FX RPC_ID_USER_SECURE_FX = BK_TID_RPC_ID_USER_SECURE_FX
-#    define RPC_ID_SPLIT_CLONE RPC_ID_SPLIT_CLONE = BK_TID_RPC_ID_SPLIT_CLONE
 #    define SPLIT_TRANSACTION_RESERVED_30 SPLIT_TRANSACTION_RESERVED_30 = BK_TID_RESERVED_30
 
 /* NUM_TOTAL_TRANSACTIONS follows the last entry (the fencepost) and is asserted below. */
@@ -151,15 +144,17 @@
 #    undef RPC_ID_RGB_SYNC
 #    undef RPC_ID_LED_MATRIX_SYNC
 #    undef RPC_ID_USER_SECURE_FX
-#    undef RPC_ID_SPLIT_CLONE
 #    undef SPLIT_TRANSACTION_RESERVED_30
 
 /* The sum equals the union only when every pinned value occurs exactly once. */
-#    define BK_TID_MASK ((1ULL << BK_TID_GET_SLAVE_MATRIX_CHECKSUM) | (1ULL << BK_TID_GET_SLAVE_MATRIX_DATA) | (1ULL << BK_TID_PUT_MASTER_MATRIX) | (1ULL << BK_TID_GET_ENCODERS_CHECKSUM) | (1ULL << BK_TID_GET_ENCODERS_DATA) | (1ULL << BK_TID_CMD_ENCODER_DRAIN) | (1ULL << BK_TID_PUT_SYNC_TIMER) | (1ULL << BK_TID_PUT_LAYER_STATE) | (1ULL << BK_TID_PUT_DEFAULT_LAYER_STATE) | (1ULL << BK_TID_PUT_LED_STATE) | (1ULL << BK_TID_PUT_MODS) | (1ULL << BK_TID_PUT_RGB_MATRIX) | (1ULL << BK_TID_GET_POINTING_CHECKSUM) | (1ULL << BK_TID_GET_POINTING_DATA) | (1ULL << BK_TID_PUT_POINTING_CPI) | (1ULL << BK_TID_PUT_RPC_INFO) | (1ULL << BK_TID_PUT_RPC_REQ_DATA) | (1ULL << BK_TID_EXECUTE_RPC) | (1ULL << BK_TID_GET_RPC_RESP_DATA) | (1ULL << BK_TID_RPC_ID_RGB_SYNC) | (1ULL << BK_TID_RPC_ID_LED_MATRIX_SYNC) | (1ULL << BK_TID_RPC_ID_USER_SECURE_FX) | (1ULL << BK_TID_RPC_ID_SPLIT_CLONE) | (1ULL << BK_TID_RESERVED_30))
-#    define BK_TID_SUM ((1ULL << BK_TID_GET_SLAVE_MATRIX_CHECKSUM) + (1ULL << BK_TID_GET_SLAVE_MATRIX_DATA) + (1ULL << BK_TID_PUT_MASTER_MATRIX) + (1ULL << BK_TID_GET_ENCODERS_CHECKSUM) + (1ULL << BK_TID_GET_ENCODERS_DATA) + (1ULL << BK_TID_CMD_ENCODER_DRAIN) + (1ULL << BK_TID_PUT_SYNC_TIMER) + (1ULL << BK_TID_PUT_LAYER_STATE) + (1ULL << BK_TID_PUT_DEFAULT_LAYER_STATE) + (1ULL << BK_TID_PUT_LED_STATE) + (1ULL << BK_TID_PUT_MODS) + (1ULL << BK_TID_PUT_RGB_MATRIX) + (1ULL << BK_TID_GET_POINTING_CHECKSUM) + (1ULL << BK_TID_GET_POINTING_DATA) + (1ULL << BK_TID_PUT_POINTING_CPI) + (1ULL << BK_TID_PUT_RPC_INFO) + (1ULL << BK_TID_PUT_RPC_REQ_DATA) + (1ULL << BK_TID_EXECUTE_RPC) + (1ULL << BK_TID_GET_RPC_RESP_DATA) + (1ULL << BK_TID_RPC_ID_RGB_SYNC) + (1ULL << BK_TID_RPC_ID_LED_MATRIX_SYNC) + (1ULL << BK_TID_RPC_ID_USER_SECURE_FX) + (1ULL << BK_TID_RPC_ID_SPLIT_CLONE) + (1ULL << BK_TID_RESERVED_30))
+#    define BK_TID_MASK ((1ULL << BK_TID_GET_SLAVE_MATRIX_CHECKSUM) | (1ULL << BK_TID_GET_SLAVE_MATRIX_DATA) | (1ULL << BK_TID_PUT_MASTER_MATRIX) | (1ULL << BK_TID_GET_ENCODERS_CHECKSUM) | (1ULL << BK_TID_GET_ENCODERS_DATA) | (1ULL << BK_TID_CMD_ENCODER_DRAIN) | (1ULL << BK_TID_PUT_SYNC_TIMER) | (1ULL << BK_TID_PUT_LAYER_STATE) | (1ULL << BK_TID_PUT_DEFAULT_LAYER_STATE) | (1ULL << BK_TID_PUT_LED_STATE) | (1ULL << BK_TID_PUT_MODS) | (1ULL << BK_TID_PUT_RGB_MATRIX) | (1ULL << BK_TID_GET_POINTING_CHECKSUM) | (1ULL << BK_TID_GET_POINTING_DATA) | (1ULL << BK_TID_PUT_POINTING_CPI) | (1ULL << BK_TID_PUT_RPC_INFO) | (1ULL << BK_TID_PUT_RPC_REQ_DATA) | (1ULL << BK_TID_EXECUTE_RPC) | (1ULL << BK_TID_GET_RPC_RESP_DATA) | (1ULL << BK_TID_RPC_ID_RGB_SYNC) | (1ULL << BK_TID_RPC_ID_LED_MATRIX_SYNC) | (1ULL << BK_TID_RPC_ID_USER_SECURE_FX) | (1ULL << BK_TID_RESERVED_30))
+#    define BK_TID_SUM ((1ULL << BK_TID_GET_SLAVE_MATRIX_CHECKSUM) + (1ULL << BK_TID_GET_SLAVE_MATRIX_DATA) + (1ULL << BK_TID_PUT_MASTER_MATRIX) + (1ULL << BK_TID_GET_ENCODERS_CHECKSUM) + (1ULL << BK_TID_GET_ENCODERS_DATA) + (1ULL << BK_TID_CMD_ENCODER_DRAIN) + (1ULL << BK_TID_PUT_SYNC_TIMER) + (1ULL << BK_TID_PUT_LAYER_STATE) + (1ULL << BK_TID_PUT_DEFAULT_LAYER_STATE) + (1ULL << BK_TID_PUT_LED_STATE) + (1ULL << BK_TID_PUT_MODS) + (1ULL << BK_TID_PUT_RGB_MATRIX) + (1ULL << BK_TID_GET_POINTING_CHECKSUM) + (1ULL << BK_TID_GET_POINTING_DATA) + (1ULL << BK_TID_PUT_POINTING_CPI) + (1ULL << BK_TID_PUT_RPC_INFO) + (1ULL << BK_TID_PUT_RPC_REQ_DATA) + (1ULL << BK_TID_EXECUTE_RPC) + (1ULL << BK_TID_GET_RPC_RESP_DATA) + (1ULL << BK_TID_RPC_ID_RGB_SYNC) + (1ULL << BK_TID_RPC_ID_LED_MATRIX_SYNC) + (1ULL << BK_TID_RPC_ID_USER_SECURE_FX) + (1ULL << BK_TID_RESERVED_30))
 
-STATIC_ASSERT(RPC_ID_SPLIT_CLONE == 22, "Split clone must remain transaction 22");
-STATIC_ASSERT(SPLIT_TRANSACTION_RESERVED_30 == 30, "The split table fencepost must remain at transaction 30");
+#    ifdef COMMUNITY_MODULE_SPLIT_CLONE_ENABLE
+STATIC_ASSERT(RPC_ID_SPLIT_CLONE == BK_TID_RESERVED_30, "Split clone must remain transaction 30");
+#    else
+STATIC_ASSERT(SPLIT_TRANSACTION_RESERVED_30 == BK_TID_RESERVED_30, "The split table fencepost must remain at transaction 30");
+#    endif
 STATIC_ASSERT(NUM_TOTAL_TRANSACTIONS == BK_TID_NUM_TOTAL_TRANSACTIONS, "The split protocol must keep 31 slots");
 STATIC_ASSERT(BK_TID_SUM == BK_TID_MASK, "Duplicate pinned split transaction IDs");
 STATIC_ASSERT((BK_TID_MASK >> NUM_TOTAL_TRANSACTIONS) == 0, "A pinned split transaction ID is outside the transaction table");

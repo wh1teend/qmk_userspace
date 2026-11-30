@@ -1,5 +1,6 @@
 {
     "modules": [
-        "bastardkb/argos"
+        "bastardkb/argos",
+        "wh1teend/split_clone"
     ]
 }

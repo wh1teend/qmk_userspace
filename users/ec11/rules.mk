@@ -5,8 +5,6 @@
 # physical key chord.
 SECURE_ENABLE = yes
 SRC += secure_toggle.c
-# QMK's split RPC target trusts lengths and ids from the TRRS link; validate them.
-SRC += split_rpc_guard.c
 
 # Plain RP2040 UF2 firmware: QK_BOOT, Bootmagic and the VIA reboot all enter the
 # boot ROM drive. The split_clone module then copies this half's image to the other half.

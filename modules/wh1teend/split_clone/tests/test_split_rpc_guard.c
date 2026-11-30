@@ -61,7 +61,7 @@ static void rejected(int8_t id, uint8_t m2s, uint8_t s2m, bool good_crc) {
 }
 
 int main(void) {
-    keyboard_pre_init_user();
+    split_rpc_guard_install();
     split_transaction_table[RPC_ID_USER_TEST].slave_callback = user_rpc;
 
     put_info(RPC_ID_USER_TEST, RPC_M2S_BUFFER_SIZE, 12, true);

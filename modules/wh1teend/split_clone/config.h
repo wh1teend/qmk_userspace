@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-// The split RPC that carries split clone. A userspace that fixes transaction
-// numbers may redefine this to add its own entries after it.
-#define SPLIT_TRANSACTION_IDS_MODULE_SPLIT_CLONE RPC_ID_SPLIT_CLONE
+// Split transactions are numbered by position, so the clone RPC pins its own
+// slot: halves built with different keymaps or features still reach each other.
+// The gap entry takes the next number after everything listed before; split_clone.c
+// asserts it stays at or below the slot, so nothing earlier shares it.
+#ifndef SPLIT_CLONE_RPC_SLOT
+#    define SPLIT_CLONE_RPC_SLOT 30
+#endif
+#define SPLIT_TRANSACTION_IDS_MODULE_SPLIT_CLONE SPLIT_CLONE_RPC_GAP, RPC_ID_SPLIT_CLONE = SPLIT_CLONE_RPC_SLOT
 
 // One DATA request (12-byte head + 128 bytes). Probes stay small, so a half
 // with the default 32-byte buffer is never overrun.

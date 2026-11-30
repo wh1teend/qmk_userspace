@@ -262,6 +262,12 @@ void split_clone_tx_restart(void) {
     memset(&tx, 0, sizeof tx);
 }
 
+enum split_clone_light split_clone_light(bool sender) {
+    if (!sender) return rx.state == RX_FAILED ? CLONE_LIGHT_FAILED : rx.state != RX_IDLE ? CLONE_LIGHT_WORKING : CLONE_LIGHT_OFF;
+    if (tx.phase == TX_END) return tx.result == CLONE_FAILED ? CLONE_LIGHT_FAILED : CLONE_LIGHT_OFF;
+    return tx.phase >= TX_BEGIN ? CLONE_LIGHT_WORKING : CLONE_LIGHT_OFF;
+}
+
 static enum split_clone_result finish(enum split_clone_result result) {
     tx.phase  = TX_END;
     tx.result = result;

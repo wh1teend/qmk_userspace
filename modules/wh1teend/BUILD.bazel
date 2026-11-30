@@ -113,12 +113,32 @@ cc_test(
     deps = [":split_clone_core"],
 )
 
+cc_library(
+    name = "split_rpc_guard",
+    testonly = True,
+    hdrs = [
+        "split_clone/tests/host_qmk/crc.h",
+        "split_clone/tests/host_qmk/transactions.h",
+    ],
+    includes = ["split_clone/tests/host_qmk"],
+    textual_hdrs = ["split_clone/split_rpc_guard.c"],
+)
+
+cc_test(
+    name = "test_split_rpc_guard",
+    size = "small",
+    srcs = ["split_clone/tests/test_split_rpc_guard.c"],
+    copts = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-UNDEBUG"],
+    deps = [":split_rpc_guard"],
+)
+
 test_suite(
     name = "host_tests",
     tests = [
         ":test_boot_via",
         ":test_layer_meta",
         ":test_split_clone",
+        ":test_split_rpc_guard",
         ":test_text_slots",
         ":test_typing_profiles",
     ],

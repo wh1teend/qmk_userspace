@@ -15,6 +15,16 @@
 
 ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(1, 0, 0);
 
+// config.h pins the RPC at SPLIT_CLONE_RPC_SLOT. The gap entry takes the number
+// after everything listed before it, so reaching the slot means an earlier entry shares it.
+_Static_assert(SPLIT_CLONE_RPC_GAP <= RPC_ID_SPLIT_CLONE, "split_clone: earlier split transactions reach its pinned slot; raise SPLIT_CLONE_RPC_SLOT");
+
+// The staging area must not overlap the EEPROM emulation.
+#if defined(WEAR_LEVELING_ENABLE) && __has_include("wear_leveling_rp2040_flash_config.h")
+#    include "wear_leveling_rp2040_flash_config.h"
+_Static_assert(WEAR_LEVELING_RP2040_FLASH_BASE >= WH1TEEND_BKBOOT_STAGING_OFFSET + WH1TEEND_BKBOOT_STAGING_BYTES || WEAR_LEVELING_RP2040_FLASH_BASE + WEAR_LEVELING_BACKING_SIZE <= WH1TEEND_BKBOOT_STAGING_OFFSET, "split_clone: staging area overlaps the wear-leveling store");
+#endif
+
 #define PAGE WH1TEEND_BKBOOT_PAGE_BYTES
 #define SECTOR WH1TEEND_BKBOOT_SECTOR_BYTES
 #define STAGING WH1TEEND_BKBOOT_STAGING_OFFSET
@@ -148,6 +158,11 @@ static void rpc_handler(uint8_t in_len, const void *in_data, uint8_t out_len, vo
     memcpy(out_data, &reply, sizeof reply);
 }
 
+// keyboard_pre_init runs before the split link starts (split_post_init).
+void keyboard_pre_init_split_clone(void) {
+    split_rpc_guard_install();
+}
+
 void keyboard_post_init_split_clone(void) {
     clone_image_id(); // measure and hash once here, not inside the first RPC
     transaction_register_rpc(RPC_ID_SPLIT_CLONE, rpc_handler);
@@ -160,6 +175,21 @@ void housekeeping_task_split_clone(void) {
         split_clone_rx_task();
     }
 }
+
+#ifdef RGB_MATRIX_ENABLE
+// Both halves pulse blue while a clone runs and red once it failed (split_clone_light).
+bool rgb_matrix_indicators_advanced_split_clone(uint8_t led_min, uint8_t led_max) {
+    const enum split_clone_light light = split_clone_light(is_keyboard_master());
+    if (light == CLONE_LIGHT_OFF) return true;
+    const uint8_t wave = (uint8_t)(timer_read() >> 2); // one rise and fall per ~1 s
+    const hsv_t   hsv  = {.h = light == CLONE_LIGHT_FAILED ? 0 : 170, .s = 255, .v = (uint8_t)((wave < 128 ? wave * 2 : (255 - wave) * 2) * RGB_MATRIX_MAXIMUM_BRIGHTNESS / 255)};
+    const rgb_t   rgb  = hsv_to_rgb(hsv);
+    for (uint8_t i = led_min; i < led_max; ++i) {
+        rgb_matrix_set_color(i, rgb.r, rgb.g, rgb.b);
+    }
+    return false;
+}
+#endif
 
 bool split_clone_via_custom_value(uint8_t *data) {
     if (data[2] != WH1TEEND_SPLIT_CLONE_VIA_VALUE) return false;
