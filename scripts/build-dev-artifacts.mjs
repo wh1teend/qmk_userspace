@@ -24,8 +24,9 @@ async function main() {
     const build = await mkdtemp(join(tmpdir(), 'bkboot-build-'));
     try {
         for (const size of ['3x6', '3x5']) {
-            const boardId = `bastardkb/charybdis/${size}/splinktegrated_rev1:ec11`;
-            const target = boardId.replaceAll(/[:/]/g, '_');
+            // The board, not the keymap: any keymap built for it installs through the same bkboot.
+            const boardId = `bastardkb/charybdis/${size}/splinktegrated_rev1`;
+            const target = `${boardId.replaceAll('/', '_')}_ec11`;
             const image = await readFile(join(userspace, '.build', `${target}.bin`));
             const firmware = signFirmware(image, { boardId, half: 'any', version: 1, privateKey });
             const profile = join(build, size);

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { signFirmware } from './sign-firmware.mjs';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-const boardId = 'bastardkb/charybdis/3x6/splinktegrated_rev1:ec11';
+const boardId = 'bastardkb/charybdis/3x6/splinktegrated_rev1';
 const image = Buffer.from('0010042009000110aabbccdd', 'hex');
 const opts = { boardId, half: 'right', version: 0x12345678, privateKey };
 

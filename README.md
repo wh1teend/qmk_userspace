@@ -36,7 +36,7 @@ Build bkboot with that public key, then the firmware, then sign and combine (rep
 
 ```sh
 size=3x6
-board=bastardkb/charybdis/$size/splinktegrated_rev1:ec11
+board=bastardkb/charybdis/$size/splinktegrated_rev1
 cmake -S kbboot -B build-bkboot-$size -DPICO_SDK_PATH="$PWD/pico-sdk" -DBKBOOT_BOARD_ID="$board" \
     -DBKBOOT_HALF=0 -DBKBOOT_APP_REGION_END=0x101C0000 -DBKBOOT_PUBLIC_KEY_HEX="$pub"
 cmake --build build-bkboot-$size --parallel
@@ -93,7 +93,7 @@ with the matching raw 32-byte public key and exact board ID. Start update
 versions at 1 and increase them for each release.
 
 ```sh
-board=bastardkb/charybdis/3x6/splinktegrated_rev1:ec11
+board=bastardkb/charybdis/3x6/splinktegrated_rev1
 BKBOOT_SIGNING_KEY='op://<vault>/<item>/<PEM-field>' op run -- \
     node scripts/sign-firmware.mjs \
     .build/bastardkb_charybdis_3x6_splinktegrated_rev1_ec11.bin update.bkfw "$board" any 1

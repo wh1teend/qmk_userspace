@@ -5,5 +5,3 @@
 # physical key chord.
 SECURE_ENABLE = yes
 SRC += secure_toggle.c
-# The VIA reboot request waits for its reply to leave before the jump (via_custom_values.c).
-DEFERRED_EXEC_ENABLE = yes

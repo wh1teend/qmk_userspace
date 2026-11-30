@@ -17,3 +17,9 @@ endif
 # installs it through its own bkboot (split_clone_bkboot.c).
 SRC += $(MODULE_PATH_BKBOOT)/split_clone_bkboot.c
 OPT_DEFS += -DSPLIT_CLONE_ADAPTER_EXTERNAL
+# The VIA reboot request (wh1teend VIA custom values) enters bkboot; it waits
+# for its reply to leave before the jump.
+ifeq ($(strip $(VIA_ENABLE)), yes)
+    include $(MODULE_PATH_BKBOOT)/../via_custom_values.mk
+    DEFERRED_EXEC_ENABLE = yes
+endif
