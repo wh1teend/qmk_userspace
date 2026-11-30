@@ -4,7 +4,7 @@ This is the QMK Userspace for the Bastard Keyboards keymaps.
 
 You can read how to compile your own keymap on the official docs here: [https://docs.bastardkb.com/fw/compile-firmware.html](https://docs.bastardkb.com/fw/compile-firmware.html).
 
-This fork adds the Charybdis 3x6 and 3x5 `ec11` firmware: text slots, layer metadata, tap-hold and host OS profiles over VIA, and signed updates through [bkboot](https://github.com/wh1teend/bkboot). The [configurator](https://github.com/wh1teend/kb-configurator) edits and flashes it from the browser. Licensed under [GPL-2.0-or-later](LICENSE), like QMK.
+This fork adds the Charybdis 3x6 and 3x5 `ec11` firmware: text slots, layer metadata, tap-hold and host OS profiles over VIA, and signed updates through [bkboot](https://github.com/wh1teend/kbboot). The [configurator](https://github.com/wh1teend/kb-configurator) edits and flashes it from the browser. Licensed under [GPL-2.0-or-later](LICENSE), like QMK.
 
 ## Build it with your own key
 
@@ -14,14 +14,14 @@ You need ARM GNU Embedded GCC 8.5 with binutils, the QMK CLI, CMake 3.18+ and a 
 
 ```sh
 git clone --recursive https://github.com/wh1teend/qmk_userspace
-git clone https://github.com/wh1teend/bkboot
+git clone https://github.com/wh1teend/kbboot
 git clone https://github.com/bastardkb/bastardkb-qmk qmk
 git -C qmk checkout --detach 70912524452a217d056f22658713e3932a1f016b
 git -C qmk submodule update --init --recursive
 git clone -b 1.5.1 --recursive https://github.com/raspberrypi/pico-sdk
 ```
 
-For a given release, also run `git -C qmk_userspace checkout fw-v<N>` and `git -C bkboot checkout fw-v<N>`.
+For a given release, also run `git -C qmk_userspace checkout fw-v<N>` and `git -C kbboot checkout fw-v<N>`.
 
 Create an Ed25519 key once and keep it outside every repository (or in a secret manager). Anyone holding it can sign firmware for boards that trust it, and losing it means boards with a covered BOOT button can no longer be updated, so back it up somewhere offline. The command below never replaces an existing key:
 
@@ -37,7 +37,7 @@ Build bkboot with that public key, then the firmware, then sign and combine (rep
 ```sh
 size=3x6
 board=bastardkb/charybdis/$size/splinktegrated_rev1:ec11
-cmake -S bkboot -B build-bkboot-$size -DPICO_SDK_PATH="$PWD/pico-sdk" -DBKBOOT_BOARD_ID="$board" \
+cmake -S kbboot -B build-bkboot-$size -DPICO_SDK_PATH="$PWD/pico-sdk" -DBKBOOT_BOARD_ID="$board" \
     -DBKBOOT_HALF=0 -DBKBOOT_APP_REGION_END=0x101C0000 -DBKBOOT_PUBLIC_KEY_HEX="$pub"
 cmake --build build-bkboot-$size --parallel
 QMK_BUILD_CHECKOUT="$PWD/qmk" sh qmk_userspace/build-ec11.sh
@@ -95,7 +95,7 @@ board=bastardkb/charybdis/3x6/splinktegrated_rev1:ec11
 BKBOOT_SIGNING_KEY='op://<vault>/<item>/<PEM-field>' op run -- \
     node scripts/sign-firmware.mjs \
     .build/bastardkb_charybdis_3x6_splinktegrated_rev1_ec11.bin update.bkfw "$board" any 1
-node scripts/combine-firmware.mjs path/to/bkboot.uf2 update.bkfw first-install.uf2   # bkboot.uf2 from github.com/wh1teend/bkboot
+node scripts/combine-firmware.mjs path/to/bkboot.uf2 update.bkfw first-install.uf2   # bkboot.uf2 from github.com/wh1teend/kbboot
 ```
 
 Use the matching board ID and binary for 3x5. The signing tool expects the PEM
