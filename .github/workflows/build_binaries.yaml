@@ -7,7 +7,7 @@ permissions:
   contents: write
 
 # Compile check of the vendor keymaps only. Signed ec11 releases are built by
-# github.com/wh1teend/bastardkb-configurator (tag fw-v<N>).
+# github.com/wh1teend/kb-configurator (tag fw-v<N>).
 jobs:
   build:
     name: 'QMK Userspace Build'

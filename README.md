@@ -4,7 +4,7 @@ This is the QMK Userspace for the Bastard Keyboards keymaps.
 
 You can read how to compile your own keymap on the official docs here: [https://docs.bastardkb.com/fw/compile-firmware.html](https://docs.bastardkb.com/fw/compile-firmware.html).
 
-This fork adds the Charybdis 3x6 and 3x5 `ec11` firmware: text slots, layer metadata, tap-hold and host OS profiles over VIA, and signed updates through [bkboot](https://github.com/wh1teend/bkboot). The [configurator](https://github.com/wh1teend/bastardkb-configurator) edits and flashes it from the browser. Licensed under [GPL-2.0-or-later](LICENSE), like QMK.
+This fork adds the Charybdis 3x6 and 3x5 `ec11` firmware: text slots, layer metadata, tap-hold and host OS profiles over VIA, and signed updates through [bkboot](https://github.com/wh1teend/bkboot). The [configurator](https://github.com/wh1teend/kb-configurator) edits and flashes it from the browser. Licensed under [GPL-2.0-or-later](LICENSE), like QMK.
 
 ## Build it with your own key
 
