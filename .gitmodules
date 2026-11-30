@@ -2,3 +2,6 @@
 	path = modules/bastardkb
 	url = https://github.com/wh1teend/qmk_modules.git
 	branch = wh1teend
+[submodule "modules/wh1teend/split_clone"]
+	path = modules/wh1teend/split_clone
+	url = https://github.com/wh1teend/qmk_split_clone

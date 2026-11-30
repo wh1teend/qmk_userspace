@@ -99,7 +99,6 @@ cc_library(
     testonly = True,
     # The test includes the core .c directly to reach its state.
     textual_hdrs = [
-        "common/protocol_generated.h",
         "split_clone/split_clone.h",
         "split_clone/split_clone_core.c",
     ],
