@@ -9,11 +9,12 @@
 #define PAGE WH1TEEND_BKBOOT_PAGE_BYTES
 #define SECTOR WH1TEEND_BKBOOT_SECTOR_BYTES
 #define STAGING WH1TEEND_BKBOOT_STAGING_OFFSET
-#define HEADER WH1TEEND_BKFW_HEADER_BYTES
+// Boot stage 2 and the vector table: the smallest image the boot ROM can start.
+#define MIN_IMAGE 512u
 
 _Static_assert(SPLIT_CLONE_REQ_HEAD + SPLIT_CLONE_DATA_BYTES == sizeof(split_clone_req_t), "request layout");
 _Static_assert(offsetof(split_clone_req_t, check) == 8 && offsetof(split_clone_reply_t, check) == 12, "checks cover the bytes before them");
-_Static_assert(HEADER + WH1TEEND_BKBOOT_MAX_IMAGE <= WH1TEEND_BKBOOT_STAGING_BYTES, "a whole package fits in staging");
+_Static_assert(WH1TEEND_BKBOOT_STAGING_BYTES <= STAGING, "an image that fits in staging ends below it");
 
 #define POLL_MS 50
 #define PROBE_MS 200
@@ -23,13 +24,9 @@ _Static_assert(HEADER + WH1TEEND_BKBOOT_MAX_IMAGE <= WH1TEEND_BKBOOT_STAGING_BYT
 #define BURST 4
 #define ATTEMPTS 3
 #define COMMIT_REBOOT_MS 100
-// bkboot on the other half erases and writes its app before QMK comes back.
+// The other half copies the image from RAM and boots it before it answers again.
 #define VERIFY_DELAY_MS 1500
 #define VERIFY_WINDOW_MS 20000
-
-static uint32_t get_u32(const uint8_t *p) {
-    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
 
 static uint32_t crc32_update(uint32_t crc, const uint8_t *data, uint32_t len) {
     while (len--) {
@@ -49,27 +46,12 @@ static uint32_t reply_check(const split_clone_reply_t *reply) {
     return ~crc32_update(UINT32_MAX, (const uint8_t *)reply, offsetof(split_clone_reply_t, check));
 }
 
-// Size of the installed package (header + image), or 0 without a bkboot header.
-static uint32_t installed_size(void) {
-    const uint8_t *h = clone_flash() + WH1TEEND_BKBOOT_HEADER_OFFSET;
-    if (memcmp(h, WH1TEEND_BKFW_MAGIC, 4)) return 0;
-    const uint32_t size = get_u32(h + WH1TEEND_BKFW_IMAGE_SIZE_OFFSET);
-    return size && size <= WH1TEEND_BKBOOT_MAX_IMAGE ? HEADER + size : 0;
+uint32_t split_clone_crc32(const uint8_t *data, uint32_t len) {
+    return ~crc32_update(UINT32_MAX, data, len);
 }
 
-uint32_t split_clone_installed_version(void) {
-    return installed_size() ? get_u32(clone_flash() + WH1TEEND_BKBOOT_HEADER_OFFSET + WH1TEEND_BKFW_VERSION_OFFSET) : 0;
-}
-
-// The package as a .bkfw: the stored header, then the image.
 static void package_read(uint8_t *dst, uint32_t off, uint32_t len) {
-    const uint8_t *flash = clone_flash();
-    if (off < HEADER) {
-        const uint32_t n = len < HEADER - off ? len : HEADER - off;
-        memcpy(dst, flash + WH1TEEND_BKBOOT_HEADER_OFFSET + off, n);
-        dst += n, off += n, len -= n;
-    }
-    memcpy(dst, flash + WH1TEEND_BKBOOT_APP_OFFSET + (off - HEADER), len);
+    memcpy(dst, clone_flash() + off, len);
 }
 
 // Receiver. The RPC handler runs in the split thread, which preempts the main
@@ -92,8 +74,9 @@ static void rx_handle(const split_clone_req_t *req, uint8_t req_len, split_clone
     *reply = (split_clone_reply_t){.magic = SPLIT_CLONE_MAGIC, .op = req->op, .tag = req->tag, .status = CLONE_ERROR};
     switch (req->op) {
         case CLONE_PROBE:
-            reply->status = CLONE_OK;
-            reply->value  = split_clone_installed_version();
+            // A half of another keyboard must never take this image.
+            reply->status = req->offset == clone_board_id() ? CLONE_OK : CLONE_ERROR;
+            reply->value  = clone_image_id();
             return;
         case CLONE_BEGIN:
             if (rx.page_full || rx.state == RX_COMMIT) {
@@ -101,7 +84,7 @@ static void rx_handle(const split_clone_req_t *req, uint8_t req_len, split_clone
                 return;
             }
             rx.state = RX_IDLE;
-            if (req->offset < HEADER + 8 || req->offset > WH1TEEND_BKBOOT_STAGING_BYTES) return;
+            if (req->offset < MIN_IMAGE || req->offset > WH1TEEND_BKBOOT_STAGING_BYTES) return;
             rx.total    = req->offset;
             rx.received = rx.programmed = rx.erased = rx.fail_at = 0;
             rx.fail_reason                                       = CLONE_FAIL_NONE;
@@ -156,6 +139,11 @@ static void rx_handle(const split_clone_req_t *req, uint8_t req_len, split_clone
                 rx.state       = RX_FAILED;
                 return;
             }
+            if (!clone_image_valid(clone_flash() + STAGING, rx.total)) {
+                rx.fail_reason = CLONE_FAIL_IMAGE;
+                rx.state       = RX_FAILED;
+                return;
+            }
             rx.state      = RX_COMMIT;
             rx.commit_at  = clone_now_ms();
             reply->status = CLONE_OK;
@@ -203,7 +191,7 @@ void split_clone_rx_task(void) {
         rx.page_full = false;
     } else if (rx.state == RX_COMMIT && clone_now_ms() - rx.commit_at >= COMMIT_REBOOT_MS) {
         clone_unlock();
-        clone_reboot_staged();
+        clone_install(rx.total);
         return;
     }
     clone_unlock();
@@ -215,12 +203,12 @@ enum { TX_START, TX_PROBE, TX_BEGIN, TX_ERASE, TX_SEND, TX_COMMIT, TX_VERIFY, TX
 
 static struct {
     uint8_t                 phase, tag, attempts;
-    uint32_t                total, version, crc, next, since, last;
+    uint32_t                total, id, crc, next, since, last;
     enum split_clone_result result;
     // Diagnostics only (split_clone_tx_report).
     uint8_t  last_op, last_status, retry_phase;
     uint16_t rpc_ok, rpc_failed;
-    uint32_t peer_version;
+    uint32_t peer_id;
     // Receiver fields (CLONE_REPORT order) read at the last retry; 0xffffffff if unread.
     uint32_t rx_fields[6];
 } tx;
@@ -262,8 +250,8 @@ void split_clone_tx_report(uint8_t page, uint8_t out[SPLIT_CLONE_REPORT_BYTES]) 
     out[3] = tx.retry_phase;
     out[4] = tx.last_op;
     out[5] = tx.last_status;
-    put_u32(out + 6, tx.version);
-    put_u32(out + 10, tx.peer_version);
+    put_u32(out + 6, tx.id);
+    put_u32(out + 10, tx.peer_id);
     put_u32(out + 14, tx.next);
     put_u32(out + 18, tx.total);
     out[22] = (uint8_t)tx.rpc_ok, out[23] = (uint8_t)(tx.rpc_ok >> 8);
@@ -308,8 +296,8 @@ enum split_clone_result split_clone_tx_task(void) {
     split_clone_reply_t reply;
     if (tx.phase == TX_END) return tx.result;
     if (tx.phase == TX_START) {
-        tx.total   = installed_size();
-        tx.version = split_clone_installed_version();
+        tx.total = clone_image_size();
+        tx.id    = clone_image_id();
         if (!tx.total) return finish(CLONE_NOT_NEEDED);
         enter(TX_PROBE, now - PROBE_MS);
         tx.since = now;
@@ -320,16 +308,11 @@ enum split_clone_result split_clone_tx_task(void) {
 
     switch (tx.phase) {
         case TX_PROBE:
-            if (call(&req, CLONE_PROBE, 0, 0, &reply) && reply.status == CLONE_OK) {
-                tx.peer_version = reply.value;
-                if (reply.value >= tx.version) return finish(CLONE_NOT_NEEDED);
-                tx.crc = UINT32_MAX;
-                for (uint32_t off = 0; off < tx.total; off += SPLIT_CLONE_DATA_BYTES) {
-                    const uint32_t n = tx.total - off < SPLIT_CLONE_DATA_BYTES ? tx.total - off : SPLIT_CLONE_DATA_BYTES;
-                    package_read(req.data, off, n);
-                    tx.crc = crc32_update(tx.crc, req.data, n);
-                }
-                tx.crc = ~tx.crc;
+            if (call(&req, CLONE_PROBE, clone_board_id(), 0, &reply) && reply.status != CLONE_BUSY) {
+                tx.peer_id = reply.value;
+                if (reply.status != CLONE_OK) return finish(CLONE_FAILED);
+                if (reply.value == tx.id) return finish(CLONE_NOT_NEEDED);
+                tx.crc = tx.id; // the image ID is the CRC-32 COMMIT checks
                 enter(TX_BEGIN, now);
             } else if (now - tx.since >= PROBE_WINDOW_MS) {
                 return finish(CLONE_NOT_NEEDED);
@@ -379,10 +362,10 @@ enum split_clone_result split_clone_tx_task(void) {
             }
             break;
         case TX_VERIFY:
-            // Before the reboot the other half still reports the old version, so wait it out.
+            // Before it resets the other half still reports its old image, so wait it out.
             if (now - tx.since < VERIFY_DELAY_MS) break;
-            if (call(&req, CLONE_PROBE, 0, 0, &reply) && reply.status == CLONE_OK) {
-                return finish(reply.value >= tx.version ? CLONE_DONE : CLONE_FAILED);
+            if (call(&req, CLONE_PROBE, clone_board_id(), 0, &reply) && reply.status == CLONE_OK) {
+                return finish(reply.value == tx.id ? CLONE_DONE : CLONE_FAILED);
             }
             if (now - tx.since >= VERIFY_DELAY_MS + VERIFY_WINDOW_MS) return finish(CLONE_FAILED);
             break;

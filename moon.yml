@@ -10,12 +10,10 @@ tasks:
 
   test:
     script: |
-      bazelisk test //firmware/qmk/modules/wh1teend:host_tests //firmware/qmk/users/ec11:test_split_clone //firmware/qmk/users/ec11:test_split_rpc_guard &&
-      node --test firmware/qmk/scripts/*.test.mjs
+      bazelisk test //firmware/qmk/modules/wh1teend:host_tests //firmware/qmk/users/ec11:test_split_clone //firmware/qmk/users/ec11:test_split_rpc_guard
     inputs:
       - 'modules/wh1teend/**/*'
       - 'users/ec11/**/*'
-      - 'scripts/**/*'
       - '/firmware/qmk'
       - '/MODULE.bazel'
       - '/MODULE.bazel.lock'

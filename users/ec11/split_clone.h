@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
-// Split clone: after an update over USB, the USB half streams its installed
-// signed package (header + image, exactly as bkboot stored it) to the other
-// half over the split link. That half stages it in flash and reboots into
-// bkboot, which verifies signature, board and rollback floor before
-// installing, exactly as for a USB update. Nothing here can install firmware
-// bkboot would reject.
+// Split clone: the half with USB streams its own firmware image (flash from
+// offset 0, exactly as the RP2040 boot ROM wrote it from the UF2) to the other
+// half over the split link whenever the two images differ. That half stages
+// the image in flash, checks its CRC-32, the build target and the RP2040 boot
+// layout, then copies it over its own firmware from RAM and resets. There is
+// no bootloader in between: losing power during that copy leaves the half
+// without firmware until it is flashed through its BOOT button.
 //
 // The core below is platform-free; split_clone.c supplies the QMK glue.
 
@@ -17,13 +18,13 @@
 #define SPLIT_CLONE_DATA_BYTES 128
 #define SPLIT_CLONE_MAGIC 0x4C434B42u // "BKCL"
 // Replies carry it; a sender only streams to a receiver speaking the same version.
-#define SPLIT_CLONE_PROTOCOL 2
+#define SPLIT_CLONE_PROTOCOL 3
 
 // CLONE_REPORT returns one receiver field per call, selected by `offset`:
 // 0 failure reason, 1 bytes received, 2 bytes programmed, 3 CRC-32 of what was
 // programmed, 4 offset of a failed read-back, 5 receiver state.
 enum split_clone_op { CLONE_PROBE = 1, CLONE_BEGIN, CLONE_STATUS, CLONE_DATA, CLONE_COMMIT, CLONE_REPORT };
-enum split_clone_fail { CLONE_FAIL_NONE, CLONE_FAIL_STATE, CLONE_FAIL_SHORT, CLONE_FAIL_UNPROGRAMMED, CLONE_FAIL_CRC, CLONE_FAIL_READBACK };
+enum split_clone_fail { CLONE_FAIL_NONE, CLONE_FAIL_STATE, CLONE_FAIL_SHORT, CLONE_FAIL_UNPROGRAMMED, CLONE_FAIL_CRC, CLONE_FAIL_READBACK, CLONE_FAIL_IMAGE };
 
 // 0 never comes from the handler: a zeroed or stale buffer is not a reply.
 // BUSY also answers a request that arrived damaged: the sender repeats it.
@@ -36,7 +37,7 @@ enum split_clone_status { CLONE_OK = 1, CLONE_BUSY, CLONE_ERROR };
 // the reply, keeps a reply left in the shared buffer from passing for a new one.
 typedef struct {
     uint8_t  op, tag, len, reserved;
-    uint32_t offset; // BEGIN: package size; DATA: package offset; COMMIT: CRC-32
+    uint32_t offset; // PROBE: board ID; BEGIN: image size; DATA: image offset; COMMIT: CRC-32
     uint32_t check;
     uint8_t  data[SPLIT_CLONE_DATA_BYTES];
 } split_clone_req_t;
@@ -44,7 +45,7 @@ typedef struct {
 typedef struct {
     uint32_t magic;
     uint8_t  op, tag, status, protocol;
-    uint32_t value; // PROBE: installed version; STATUS and DATA: bytes received
+    uint32_t value; // PROBE: image ID; STATUS and DATA: bytes received
     uint32_t check;
 } split_clone_reply_t;
 
@@ -58,7 +59,11 @@ void           clone_flash_erase(uint32_t offset);
 void           clone_flash_program(uint32_t offset, const uint8_t page[256]);
 uint32_t       clone_now_ms(void);
 bool           clone_rpc(const split_clone_req_t *req, uint8_t req_len, split_clone_reply_t *reply);
-void           clone_reboot_staged(void);
+uint32_t       clone_image_size(void); // this half's firmware image, from flash offset 0
+uint32_t       clone_image_id(void);   // split_clone_crc32() of that image; halves whose IDs differ get a clone
+uint32_t       clone_board_id(void);   // halves built for different keyboards never clone
+bool           clone_image_valid(const uint8_t *image, uint32_t size);
+void           clone_install(uint32_t size); // copy the staged image over the firmware and reset; does not return
 void           clone_lock(void);
 void           clone_unlock(void);
 
@@ -69,13 +74,14 @@ void split_clone_rx_task(void);
 // USB half (sender): call once per main-loop pass.
 enum split_clone_result { CLONE_RUNNING, CLONE_NOT_NEEDED, CLONE_DONE, CLONE_FAILED };
 enum split_clone_result split_clone_tx_task(void);
-uint32_t                split_clone_installed_version(void);
+// CRC-32 (IEEE) of a buffer, as COMMIT checks it.
+uint32_t                split_clone_crc32(const uint8_t *data, uint32_t len);
 
 // Sender state for the host (VIA value WH1TEEND_SPLIT_CLONE_VIA_VALUE; the GET
 // request's first value byte selects the page), little-endian.
 // Page 0: 0 phase, 1 result, 2 attempts, 3 phase of the last retry, 4 last op,
-// 5 last reply status (0xff: no valid reply), 6 own version, 10 other half's
-// version, 14 bytes acknowledged, 18 package size, 22 valid replies (u16),
+// 5 last reply status (0xff: no valid reply), 6 own image ID, 10 other half's
+// image ID, 14 bytes acknowledged, 18 image size, 22 valid replies (u16),
 // 24 failed calls (u16).
 // Page 1, the receiver at the last retry (0xffffffff: unread): 0 failure reason
 // (split_clone_fail), 1 bytes received, 5 bytes programmed, 9 CRC-32 of the

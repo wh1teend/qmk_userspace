@@ -8,19 +8,8 @@ SRC += secure_toggle.c
 # QMK's split RPC target trusts lengths and ids from the TRRS link; validate them.
 SRC += split_rpc_guard.c
 
-# The RP2040 bootloader source defines a strong ROM reset routine. Select
-# QMK's custom hooks instead, and emit only the signed updater's app payload.
-BOOTLOADER = custom
-MCU_LDSCRIPT = RP2040_BKBOOT_APP
-override LDSCRIPT := $(USER_PATH)/$(MCU_LDSCRIPT).ld
-LDFLAGS += -L$(TOP_DIR)/platforms/chibios/boards/common/ld
-FIRMWARE_FORMAT = bin
-ifeq ($(strip $(BKBOOT_ROM_ESCAPE)), yes)
-    # Signed escape app: VIA reboot enters the RP2040 ROM bootloader (bkboot_rom_escape.c).
-    SRC += bkboot_rom_escape.c
-    OPT_DEFS += -DWH1TEEND_BOOTSEL_VIA_ENABLE
-else
-    SRC += bkboot.c split_clone.c split_clone_core.c
-    OPT_DEFS += -DBKBOOT_ENABLE
-endif
+# Plain RP2040 UF2 firmware: QK_BOOT, Bootmagic and the VIA reboot all enter the
+# boot ROM drive. Split clone then copies this half's image to the other half.
+SRC += split_clone.c split_clone_core.c
+OPT_DEFS += -DSPLIT_CLONE_ENABLE -DWH1TEEND_BOOTSEL_VIA_ENABLE
 DEFERRED_EXEC_ENABLE = yes

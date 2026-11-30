@@ -6,18 +6,35 @@
 #include "../split_clone_core.c"
 
 #define FLASH_BYTES (STAGING + WH1TEEND_BKBOOT_STAGING_BYTES)
-#define IMAGE_BYTES 90001u
 
 static uint8_t             flashes[2][FLASH_BYTES];
+static uint32_t            sizes[2], boards[2];
 static int                 side;
 static uint32_t            now_ms, down_until;
-static bool                link_up, no_handler, install_on_reboot;
-static unsigned            rpc_count, reboots, drop_every, stale_every, corrupt_every;
+static bool                link_up, no_handler, image_ok;
+static unsigned            rpc_count, installs, drop_every, stale_every, corrupt_every;
 static uint32_t            stuck_page;
 static split_clone_reply_t shared_reply; // the other half's RPC reply buffer
 
 const uint8_t *clone_flash(void) {
     return flashes[side];
+}
+
+uint32_t clone_image_size(void) {
+    return sizes[side];
+}
+
+uint32_t clone_image_id(void) {
+    return split_clone_crc32(flashes[side], sizes[side]);
+}
+
+uint32_t clone_board_id(void) {
+    return boards[side];
+}
+
+bool clone_image_valid(const uint8_t *image, uint32_t size) {
+    assert(side == 1 && image == flashes[1] + STAGING);
+    return image_ok && size == sizes[0];
 }
 
 static bool staging_range(uint32_t off, uint32_t len) {
@@ -48,15 +65,15 @@ uint32_t clone_now_ms(void) {
 void clone_lock(void) {}
 void clone_unlock(void) {}
 
-void clone_reboot_staged(void) {
+// Stands in for the RAM copy and reset: the staged image replaces the firmware.
+void clone_install(uint32_t size) {
     assert(side == 1);
-    ++reboots;
-    if (install_on_reboot) { // stands in for bkboot accepting the staged package
-        const uint32_t size = get_u32(flashes[1] + STAGING + WH1TEEND_BKFW_IMAGE_SIZE_OFFSET);
-        memcpy(flashes[1] + WH1TEEND_BKBOOT_HEADER_OFFSET, flashes[1] + STAGING, HEADER);
-        memcpy(flashes[1] + WH1TEEND_BKBOOT_APP_OFFSET, flashes[1] + STAGING + HEADER, size);
-    }
-    memset(&rx, 0, sizeof rx); // RAM does not survive the reboot
+    ++installs;
+    const uint32_t old = sizes[1];
+    memcpy(flashes[1], flashes[1] + STAGING, size);
+    if (old > size) memset(flashes[1] + size, 0xff, old - size);
+    sizes[1] = size;
+    memset(&rx, 0, sizeof rx); // RAM does not survive the reset
     down_until = now_ms + 3000;
 }
 
@@ -85,30 +102,26 @@ bool clone_rpc(const split_clone_req_t *req, uint8_t len, split_clone_reply_t *r
     if (corrupt_every && rpc_count % corrupt_every == 1) reply->value ^= 0x40;
     return true;
 }
-
-static void install(int half, uint32_t version) {
-    uint8_t *flash = flashes[half];
-    for (uint32_t i = 0; i < HEADER; ++i)
-        flash[WH1TEEND_BKBOOT_HEADER_OFFSET + i] = (uint8_t)(i * 7 + version);
-    memcpy(flash + WH1TEEND_BKBOOT_HEADER_OFFSET, WH1TEEND_BKFW_MAGIC, 4);
-    put_u32(flash + WH1TEEND_BKBOOT_HEADER_OFFSET + WH1TEEND_BKFW_VERSION_OFFSET, version);
-    put_u32(flash + WH1TEEND_BKBOOT_HEADER_OFFSET + WH1TEEND_BKFW_IMAGE_SIZE_OFFSET, IMAGE_BYTES);
-    for (uint32_t i = 0; i < IMAGE_BYTES; ++i)
-        flash[WH1TEEND_BKBOOT_APP_OFFSET + i] = (uint8_t)(i * 31 + i / 251 + version);
+static void flash_image(int half, uint32_t size, uint8_t seed) {
+    sizes[half] = size;
+    for (uint32_t i = 0; i < size; ++i)
+        flashes[half][i] = (uint8_t)(i * 31 + i / 251 + seed);
 }
 
-static void reset(uint32_t usb_version, uint32_t other_version) {
+static void reset(uint32_t usb_size, uint8_t usb_seed, uint32_t other_size, uint8_t other_seed) {
     memset(&tx, 0, sizeof tx);
     memset(&rx, 0, sizeof rx);
     memset(&shared_reply, 0, sizeof shared_reply);
     memset(flashes, 0, sizeof flashes); // staging starts dirty: the receiver must erase it
-    if (usb_version) install(0, usb_version);
-    if (other_version) install(1, other_version);
-    side       = 0;
-    now_ms     = 1000;
-    down_until = rpc_count = reboots = drop_every = stale_every = corrupt_every = stuck_page = 0;
-    link_up = install_on_reboot = true;
-    no_handler                  = false;
+    memset(sizes, 0, sizeof sizes);
+    if (usb_size) flash_image(0, usb_size, usb_seed);
+    if (other_size) flash_image(1, other_size, other_seed);
+    boards[0] = boards[1] = 0x1234;
+    side                  = 0;
+    now_ms                = 1000;
+    down_until = rpc_count = installs = drop_every = stale_every = corrupt_every = stuck_page = 0;
+    link_up = image_ok = true;
+    no_handler         = false;
 }
 
 static enum split_clone_result run(unsigned rx_every) {
@@ -126,56 +139,71 @@ static enum split_clone_result run(unsigned rx_every) {
     return CLONE_RUNNING;
 }
 
-static bool other_has(uint32_t version) {
-    return !memcmp(flashes[1] + WH1TEEND_BKBOOT_HEADER_OFFSET, flashes[0] + WH1TEEND_BKBOOT_HEADER_OFFSET, HEADER) && !memcmp(flashes[1] + WH1TEEND_BKBOOT_APP_OFFSET, flashes[0] + WH1TEEND_BKBOOT_APP_OFFSET, IMAGE_BYTES) && get_u32(flashes[1] + WH1TEEND_BKBOOT_HEADER_OFFSET + WH1TEEND_BKFW_VERSION_OFFSET) == version;
+static bool other_matches(void) {
+    return sizes[1] == sizes[0] && !memcmp(flashes[1], flashes[0], sizes[0]);
 }
 
 int main(void) {
-    // Same or newer firmware on the other half: nothing is sent or erased.
-    reset(5, 5);
+    // Identical images: one probe, nothing erased.
+    reset(90112, 5, 90112, 5);
     assert(run(1) == CLONE_NOT_NEEDED && rpc_count == 1 && flashes[1][STAGING] == 0);
-    reset(5, 6);
-    assert(run(1) == CLONE_NOT_NEEDED && flashes[1][STAGING] == 0);
-    // No bkboot package on this half: never touch the link.
-    reset(0, 1);
+    // A shorter UF2 over a longer one leaves the old tail in flash: it is not part of the image.
+    reset(81920, 5, 81920, 5);
+    memset(flashes[0] + 81920, 0xa5, 8192);
+    assert(run(1) == CLONE_NOT_NEEDED && rpc_count == 1);
+    // Nothing measurable on this half: never touch the link.
+    reset(0, 0, 90112, 5);
     assert(run(1) == CLONE_NOT_NEEDED && rpc_count == 0);
+    // Another keyboard on the other side of the cable: refused, nothing erased.
+    reset(90112, 5, 90112, 4);
+    boards[1] = 0x9999;
+    assert(run(1) == CLONE_FAILED && rpc_count == 1 && installs == 0 && flashes[1][STAGING] == 0);
 
     // A lone half, or a half whose firmware has no split clone, gives up quietly.
-    reset(5, 4);
+    reset(90112, 5, 90112, 4);
     link_up = false;
     assert(run(1) == CLONE_NOT_NEEDED && now_ms > PROBE_WINDOW_MS);
-    reset(5, 4);
+    reset(90112, 5, 90112, 4);
     no_handler = true;
-    assert(run(1) == CLONE_NOT_NEEDED && reboots == 0);
+    assert(run(1) == CLONE_NOT_NEEDED && installs == 0);
 
-    // Clean transfer: staged, committed, rebooted once, verified by version.
-    reset(5, 4);
-    assert(run(1) == CLONE_DONE && reboots == 1 && other_has(5));
+    // Any difference is cloned, older or newer: staged, installed once, verified by ID.
+    reset(90112, 5, 90112, 4);
+    assert(run(1) == CLONE_DONE && installs == 1 && other_matches());
+    // ...and only the image travels, never the old tail behind it.
+    reset(81920, 5, 81920, 4);
+    memset(flashes[0] + 81920, 0xa5, 8192);
+    assert(run(1) == CLONE_DONE && installs == 1 && other_matches() && flashes[1][81920] != 0xa5 && flashes[1][STAGING + 81920] != 0xa5);
+    // A smaller image clears what the old one used beyond it, so the IDs match afterwards.
+    reset(81920, 5, 98304, 4);
+    assert(run(1) == CLONE_DONE && installs == 1 && other_matches() && flashes[1][90000] == 0xff);
 
     // Lost transactions, stale replies and a slow receiver still converge.
-    reset(5, 4);
+    reset(90112, 5, 90112, 4);
     drop_every  = 7;
     stale_every = 11;
-    assert(run(3) == CLONE_DONE && reboots == 1 && other_has(5));
+    assert(run(3) == CLONE_DONE && installs == 1 && other_matches());
 
     // Damaged requests and replies in both directions are caught by their CRC and repeated.
-    reset(5, 4);
+    reset(90112, 5, 90112, 4);
     corrupt_every = 5;
-    assert(run(1) == CLONE_DONE && tx.attempts == 0 && reboots == 1 && other_has(5));
+    assert(run(1) == CLONE_DONE && tx.attempts == 0 && installs == 1 && other_matches());
 
     // A page that does not read back as written fails the transfer; the retry succeeds.
-    reset(5, 4);
+    reset(90112, 5, 90112, 4);
     stuck_page = STAGING + 4096;
-    assert(run(1) == CLONE_DONE && tx.attempts == 1 && reboots == 1 && other_has(5));
+    assert(run(1) == CLONE_DONE && tx.attempts == 1 && installs == 1 && other_matches());
     // The host can tell why the first attempt failed and where.
     uint8_t report[SPLIT_CLONE_REPORT_BYTES];
     split_clone_tx_report(1, report);
-    assert(report[0] == CLONE_FAIL_READBACK && get_u32(report + 17) == 4096 && report[21] == RX_FAILED);
+    assert(report[0] == CLONE_FAIL_READBACK && report[17] == 0 && report[18] == 0x10 && report[21] == RX_FAILED);
 
-    // bkboot rejects the package: the other half comes back on its old version.
-    reset(5, 4);
-    install_on_reboot = false;
-    assert(run(1) == CLONE_FAILED && reboots == 1 && !other_has(5));
+    // An image the boot ROM could not start is never installed; the other half keeps its own.
+    reset(90112, 5, 90112, 4);
+    image_ok = false;
+    assert(run(1) == CLONE_FAILED && installs == 0 && !other_matches());
+    split_clone_tx_report(1, report);
+    assert(report[0] == CLONE_FAIL_IMAGE);
 
     puts("split clone tests passed");
     return 0;
