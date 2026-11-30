@@ -14,3 +14,4 @@
 
 # QMK build intermediates
 /.build/
+/.build-escape/

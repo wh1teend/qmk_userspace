@@ -29,6 +29,8 @@ async function main() {
             const target = `${boardId.replaceAll('/', '_')}_ec11`;
             const image = await readFile(join(userspace, '.build', `${target}.bin`));
             const firmware = signFirmware(image, { boardId, half: 'any', version: 1, privateKey });
+            // Same key, newer version: sent to one half after first-install, split clone carries it to the other.
+            const update = signFirmware(image, { boardId, half: 'any', version: 2, privateKey });
             const profile = join(build, size);
             cmake('-S', resolve(bkboot), '-B', profile, `-DPICO_SDK_PATH=${resolve(sdk)}`,
                 `-DBKBOOT_BOARD_ID=${boardId}`, '-DBKBOOT_HALF=0', '-DBKBOOT_APP_REGION_END=0x101C0000',
@@ -38,7 +40,14 @@ async function main() {
             const stem = join(output, `DEV-${target}`);
             await writeFile(`${stem}-bkboot.uf2`, bootloader);
             await writeFile(`${stem}.bkfw`, firmware);
+            await writeFile(`${stem}-v2.bkfw`, update);
             await writeFile(`${stem}-first-install.uf2`, combineFirmware(bootloader, firmware));
+            // A ROM escape app built into .build-escape (BKBOOT_ROM_ESCAPE=yes) gets the same key,
+            // so this DEV bkboot can be left again without a BOOT button.
+            const escape = await readFile(join(userspace, '.build-escape', `${target}.bin`)).catch(() => null);
+            if (escape) {
+                await writeFile(`${stem}-escape-v3.bkfw`, signFirmware(escape, { boardId, half: 'any', version: 3, privateKey }));
+            }
         }
         await writeFile(join(output, 'DEV-public-key.hex'), `${publicHex}\n`);
         console.log(`DEV artifacts (never distribute): ${output}`);
