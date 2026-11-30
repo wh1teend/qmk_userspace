@@ -25,7 +25,7 @@
 // 0 failure reason, 1 bytes received, 2 bytes programmed, 3 CRC-32 of what was
 // programmed, 4 offset of a failed read-back, 5 receiver state.
 enum split_clone_op { CLONE_PROBE = 1, CLONE_BEGIN, CLONE_STATUS, CLONE_DATA, CLONE_COMMIT, CLONE_REPORT };
-enum split_clone_fail { CLONE_FAIL_NONE, CLONE_FAIL_STATE, CLONE_FAIL_SHORT, CLONE_FAIL_UNPROGRAMMED, CLONE_FAIL_CRC, CLONE_FAIL_READBACK, CLONE_FAIL_IMAGE };
+enum split_clone_fail { CLONE_FAIL_NONE, CLONE_FAIL_STATE, CLONE_FAIL_SHORT, CLONE_FAIL_UNPROGRAMMED, CLONE_FAIL_CRC, CLONE_FAIL_READBACK, CLONE_FAIL_IMAGE, CLONE_FAIL_SILENCE };
 
 // 0 never comes from the handler: a zeroed or stale buffer is not a reply.
 // BUSY also answers a request that arrived damaged: the sender repeats it.

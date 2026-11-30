@@ -183,6 +183,35 @@ int main(void) {
     }
     assert(split_clone_light(true) == CLONE_LIGHT_WORKING && split_clone_light(false) == CLONE_LIGHT_WORKING);
     assert(run(1) == CLONE_DONE && split_clone_light(true) == CLONE_LIGHT_OFF);
+    // The sender vanishes mid-transfer: the other half stops pulsing and shows the failure.
+    reset(90112, 5, 90112, 4);
+    while (tx.phase != TX_SEND || tx.next == 0) {
+        ++now_ms;
+        split_clone_tx_task();
+        side = 1;
+        split_clone_rx_task();
+        side = 0;
+    }
+    const uint32_t heard = now_ms;
+    side                 = 1;
+    for (now_ms += RX_SILENCE_MS - 1; split_clone_light(false) == CLONE_LIGHT_WORKING && now_ms - heard < 2 * RX_SILENCE_MS; ++now_ms)
+        split_clone_rx_task();
+    side = 0;
+    assert(now_ms - heard > RX_SILENCE_MS && rx.fail_reason == CLONE_FAIL_SILENCE && split_clone_light(false) == CLONE_LIGHT_FAILED && installs == 0);
+    // A COMMIT already accepted is not cut short by the same silence.
+    reset(90112, 5, 90112, 4);
+    while (rx.state != RX_COMMIT) {
+        ++now_ms;
+        split_clone_tx_task();
+        side = 1;
+        split_clone_rx_task();
+        side = 0;
+    }
+    now_ms += RX_SILENCE_MS;
+    side = 1;
+    split_clone_rx_task();
+    side = 0;
+    assert(installs == 1 && other_matches());
     // Only the image travels, never an old tail behind it.
     reset(81920, 5, 81920, 4);
     memset(flashes[0] + 81920, 0xa5, 8192);

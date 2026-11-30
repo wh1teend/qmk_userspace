@@ -26,7 +26,7 @@ Plug in one half, enter its boot ROM drive (`QK_BOOT` on the keymap, Bootmagic, 
 
 Split clone is a community module (`modules/wh1teend/split_clone/`) and does not depend on the `ec11` userspace: list `wh1teend/split_clone` in a keymap's `modules`. It needs an RP2040 split keyboard whose flash at `0x100000`-`0x131000` is free (the build fails if the wear-leveling store sits there), and firmware up to 196 KB. Its `config.h` raises the split RPC buffer to 140 bytes and pins the clone RPC to split transaction 30, so halves built from different keymaps or feature sets still find each other; the build fails if earlier transactions reach that slot. It also replaces QMK's split RPC target callbacks (`split_rpc_guard.c`): stock QMK copies request lengths and transaction ids from the link without bounds checks, and the guard drops a malformed RPC instead of overrunning the shared buffers.
 
-While a clone runs, both halves pulse blue (RGB Matrix builds). Red means it failed: the USB half stays red until it restarts (replug, or the restart in the configurator), the other half until the next attempt.
+While a clone runs, both halves pulse blue (RGB Matrix builds). Red means it failed: the USB half stays red until it restarts (replug, or the restart in the configurator), the other half until the next attempt. The other half also turns red when the sender goes quiet for 5 seconds mid-transfer, for example when the USB half reboots into its boot ROM drive.
 
 There is no bootloader behind that copy. If the other half loses power during the few seconds it takes, it will not boot until it is flashed through its own BOOT button. A half can only receive this way once it runs firmware with split clone, so the first time, flash both halves.
 

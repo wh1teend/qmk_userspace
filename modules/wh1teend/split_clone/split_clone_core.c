@@ -27,6 +27,9 @@ _Static_assert(WH1TEEND_BKBOOT_STAGING_BYTES <= STAGING, "an image that fits in 
 // The other half copies the image from RAM and boots it before it answers again.
 #define VERIFY_DELAY_MS 1500
 #define VERIFY_WINDOW_MS 20000
+// A receiver mid-transfer that hears nothing for this long gives up (the sender
+// polls at least every PROBE_MS, and retries with a fresh BEGIN anyway).
+#define RX_SILENCE_MS 5000
 
 static uint32_t crc32_update(uint32_t crc, const uint8_t *data, uint32_t len) {
     while (len--) {
@@ -64,6 +67,7 @@ static struct {
     volatile uint8_t state;
     volatile bool    page_full;
     uint32_t         total, received, programmed, erased, crc, commit_at;
+    volatile uint32_t heard_at; // last intact request
     // Why the last COMMIT (or a read-back) failed, and where; see CLONE_REPORT.
     uint8_t  fail_reason;
     uint32_t fail_at;
@@ -71,7 +75,8 @@ static struct {
 } rx;
 
 static void rx_handle(const split_clone_req_t *req, uint8_t req_len, split_clone_reply_t *reply) {
-    *reply = (split_clone_reply_t){.magic = SPLIT_CLONE_MAGIC, .op = req->op, .tag = req->tag, .status = CLONE_ERROR};
+    *reply      = (split_clone_reply_t){.magic = SPLIT_CLONE_MAGIC, .op = req->op, .tag = req->tag, .status = CLONE_ERROR};
+    rx.heard_at = clone_now_ms();
     switch (req->op) {
         case CLONE_PROBE:
             // A half of another keyboard must never take this image.
@@ -193,6 +198,10 @@ void split_clone_rx_task(void) {
         clone_unlock();
         clone_install(rx.total);
         return;
+    } else if (rx.state == RX_RECEIVE && clone_now_ms() - rx.heard_at >= RX_SILENCE_MS) {
+        // The sender is gone (unplugged, or out of attempts): stop waiting for it.
+        rx.state       = RX_FAILED;
+        rx.fail_reason = CLONE_FAIL_SILENCE;
     }
     clone_unlock();
 }
