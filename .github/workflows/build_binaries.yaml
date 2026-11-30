@@ -2,8 +2,9 @@ name: Build QMK firmware
 
 on: [push, workflow_dispatch]
 
+# qmk/.github's reusable build workflow declares contents: write and fails to start with less.
 permissions:
-  contents: read
+  contents: write
 
 # Compile check of the vendor keymaps only. Signed ec11 releases are built by
 # github.com/wh1teend/bastardkb-configurator (tag fw-v<N>).
