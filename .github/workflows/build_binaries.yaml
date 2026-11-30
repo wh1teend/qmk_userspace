@@ -11,7 +11,8 @@ permissions:
 jobs:
   build:
     name: 'QMK Userspace Build'
-    uses: qmk/.github/.github/workflows/qmk_userspace_build.yml@main
+    # Reviewed commit (2026-03-12): it only checks out, compiles and uploads artifacts; update on purpose.
+    uses: qmk/.github/.github/workflows/qmk_userspace_build.yml@01daf5113fa50804558f21cc074ab99ba84ddeaf
     with:
       qmk_repo: bastardkb/bastardkb-qmk
       qmk_ref: main
