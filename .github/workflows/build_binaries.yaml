@@ -3,8 +3,10 @@ name: Build QMK firmware
 on: [push, workflow_dispatch]
 
 permissions:
-  contents: write
+  contents: read
 
+# Compile check of the vendor keymaps only. Signed ec11 releases are built by
+# github.com/wh1teend/bastardkb-configurator (tag fw-v<N>).
 jobs:
   build:
     name: 'QMK Userspace Build'
@@ -12,9 +14,3 @@ jobs:
     with:
       qmk_repo: bastardkb/bastardkb-qmk
       qmk_ref: main
-
-  publish:
-    name: 'QMK Userspace Publish'
-    uses: bastardkb/qmk_userspace/.github/workflows/qmk_userspace_publish.yml@main
-    if: always() && !cancelled()
-    needs: build
