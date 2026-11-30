@@ -31,6 +31,7 @@ genrule(
         "os_detection.h",
         "raw_hid.h",
         "timer.h",
+        "quantum.h",
         "usb_descriptor.h",
         "via.h",
     ]],
@@ -80,6 +81,7 @@ cc_test(
     name = "test_typing_profiles",
     size = "small",
     srcs = [
+        "os_profile/introspection.h",
         "os_profile/os_profile.c",
         "tap_hold/tap_hold.c",
         "tests/qmk_stubs.h",

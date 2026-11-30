@@ -5,8 +5,10 @@
 #include "community_modules.h"
 #include "eeconfig.h"
 #include "keyboard.h"
+#include "introspection.h"
 #include "keycode_config.h"
 #include "os_detection.h"
+#include "quantum.h"
 #include "../via_custom_values.h"
 
 ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(1, 0, 0);
@@ -37,6 +39,10 @@ static bool processing_magic;
 
 _Static_assert(OS_UNSURE == WH1TEEND_HOST_OS_UNSURE && OS_LINUX == WH1TEEND_HOST_OS_LINUX && OS_WINDOWS == WH1TEEND_HOST_OS_WINDOWS && OS_MACOS == WH1TEEND_HOST_OS_MACOS && OS_IOS == WH1TEEND_HOST_OS_IOS, "OS profile wire IDs changed");
 _Static_assert(sizeof(os_profile_t) == WH1TEEND_OS_PROFILE_SIZE && sizeof(storage) == WH1TEEND_OS_PROFILE_BYTES && BASE + sizeof(storage) == EECONFIG_KB_DATA_SIZE, "OS profiles exceed keyboard EEPROM");
+_Static_assert(OS_ZOOM_OUT == WH1TEEND_OS_KEY_KEYCODE_BASE && OS_REDO - OS_ZOOM_OUT + 1 == WH1TEEND_OS_KEY_COUNT, "OS key keycodes changed");
+
+// The shortcut each OS key sent on press, released as sent even if the detected host changes meanwhile.
+static uint16_t held[WH1TEEND_OS_KEY_COUNT];
 
 static bool valid_profile(os_profile_t profile) {
     return profile.enabled <= WH1TEEND_OS_PROFILE_FLAG_ON && profile.swap <= WH1TEEND_OS_PROFILE_FLAG_ON && (profile.layer == WH1TEEND_OS_PROFILE_KEEP_LAYER || profile.layer < DYNAMIC_KEYMAP_LAYER_COUNT);
@@ -100,6 +106,36 @@ bool process_detected_host_os_os_profile(os_variant_t detected) {
     return true;
 }
 
+static uint16_t os_key_shortcut(uint16_t keycode, os_variant_t host) {
+    // register_code16 skips keymap_config, so profile Ctrl/GUI swaps do not undo this choice.
+    uint16_t mod = host == OS_MACOS || host == OS_IOS ? QK_LGUI : QK_LCTL;
+    switch (keycode) {
+        case OS_ZOOM_OUT:
+            return mod | KC_MINUS;
+        case OS_ZOOM_IN:
+            return mod | KC_EQUAL;
+        case OS_UNDO:
+            return mod | KC_Z;
+        default:
+            return host == OS_WINDOWS ? QK_LCTL | KC_Y : mod | QK_LSFT | KC_Z;
+    }
+}
+
+bool process_record_os_profile(uint16_t keycode, keyrecord_t *record) {
+    if (keycode < OS_ZOOM_OUT || keycode > OS_REDO) {
+        return true;
+    }
+    uint16_t *code = &held[keycode - OS_ZOOM_OUT];
+    if (record->event.pressed) {
+        *code = os_key_shortcut(keycode, detected_host_os());
+        register_code16(*code);
+    } else if (*code != KC_NO) {
+        unregister_code16(*code);
+        *code = KC_NO;
+    }
+    return false;
+}
+
 void __real_eeconfig_update_keymap(const keymap_config_t *config);
 void __wrap_eeconfig_update_keymap(const keymap_config_t *config) {
     // QMK persists the whole keymap config for changes such as one-shot mode.
@@ -142,6 +178,7 @@ bool os_profile_via_custom_value(uint8_t *data) {
                 data[3] = WH1TEEND_OS_PROFILE_VERSION;
                 data[4] = os;
                 data[5] = applied;
+                data[6] = 1; // OS shortcut keycodes
                 return true;
             }
             break;

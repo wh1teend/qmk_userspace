@@ -32,6 +32,10 @@ void default_layer_set(layer_state_t state) { default_layer_state = state; }
 bool is_keyboard_master(void) { return master; }
 os_variant_t detected_host_os(void) { return detected; }
 
+static uint16_t registered, unregistered;
+void register_code16(uint16_t code) { registered = code; }
+void unregister_code16(uint16_t code) { unregistered = code; }
+
 bool __real_process_magic(uint16_t keycode, keyrecord_t *record) {
     (void)record;
     if (keycode != 123) {
@@ -82,9 +86,9 @@ static void check(const uint8_t req[32], const uint8_t reply[32]) {
 #define REJECT(command, ...) check(REQUEST(command, 0, __VA_ARGS__), REQUEST(255, 0, __VA_ARGS__))
 
 static void test_tap_hold(void) {
-    keyrecord_t left = {.event = {{3, 5}, KEY_EVENT}}, right = {.event = {{4, 0}, KEY_EVENT}};
-    keyrecord_t same = {.event = {{0, 0}, KEY_EVENT}}, combo = {.event = {{3, 5}, COMBO_EVENT}};
-    keyrecord_t encoder = {.event = {{3, 5}, ENCODER_CW_EVENT}}, invalid = {.event = {{8, 0}, KEY_EVENT}};
+    keyrecord_t left = {.event = {{3, 5}, KEY_EVENT, true}}, right = {.event = {{4, 0}, KEY_EVENT, true}};
+    keyrecord_t same = {.event = {{0, 0}, KEY_EVENT, true}}, combo = {.event = {{3, 5}, COMBO_EVENT, true}};
+    keyrecord_t encoder = {.event = {{3, 5}, ENCODER_CW_EVENT, true}}, invalid = {.event = {{8, 0}, KEY_EVENT, true}};
     keyboard_post_init_tap_hold();
     check(REQUEST(8, 0, 0x78), REQUEST(8, 0, 0x78, 1, 8, 6, 0x3f));
     check(REQUEST(8, 0, 0x79), REQUEST(8, 0, 0x79, 1, 8, 0, 0, 177, 0, 123, 0));
@@ -141,7 +145,7 @@ static void test_os_profile(void) {
     unsigned before = writes;
     keyboard_post_init_os_profile();
     assert(writes == before + 1);
-    check(REQUEST(8, 0, 0x7c), REQUEST(8, 0, 0x7c, 1, 0, 0));
+    check(REQUEST(8, 0, 0x7c), REQUEST(8, 0, 0x7c, 1, 0, 0, 1));
     check(REQUEST(8, 0, 0x7d, 4), REQUEST(8, 0, 0x7d, 4, 0, 0, 255));
     REJECT(7, 0x7c);
     REJECT(8, 0x7d, 5);
@@ -158,11 +162,11 @@ static void test_os_profile(void) {
     detected = OS_MACOS;
     assert(process_detected_host_os_os_profile(detected));
     REJECT(7, 0x7e);
-    check(REQUEST(8, 0, 0x7c), REQUEST(8, 0, 0x7c, 1, 0, 0));
+    check(REQUEST(8, 0, 0x7c), REQUEST(8, 0, 0x7c, 1, 0, 0, 1));
     assert(default_layer_state == 8 && !keymap_config.swap_lctl_lgui && !keymap_config.swap_rctl_rgui);
     master = true;
     assert(process_detected_host_os_os_profile(detected));
-    check(REQUEST(8, 0, 0x7c), REQUEST(8, 0, 0x7c, 1, 3, 1));
+    check(REQUEST(8, 0, 0x7c), REQUEST(8, 0, 0x7c, 1, 3, 1, 1));
     assert(default_layer_state == 0x80000000u && keymap_config.swap_lctl_lgui && keymap_config.swap_rctl_rgui);
     assert(!persisted.swap_lctl_lgui && !persisted.swap_rctl_rgui);
     keymap_config.oneshot_enable = true;
@@ -172,12 +176,39 @@ static void test_os_profile(void) {
     assert(persisted.swap_lctl_lgui && !persisted.swap_rctl_rgui && keymap_config.swap_lctl_lgui && keymap_config.swap_rctl_rgui);
     detected = OS_IOS;
     ECHO(7, 0, 0x7e);
-    check(REQUEST(8, 0, 0x7c), REQUEST(8, 0, 0x7c, 1, 4, 1));
+    check(REQUEST(8, 0, 0x7c), REQUEST(8, 0, 0x7c, 1, 4, 1, 1));
     assert(default_layer_state == 8 && !keymap_config.swap_lctl_lgui && !keymap_config.swap_rctl_rgui);
     assert(process_detected_host_os_os_profile(OS_LINUX));
-    check(REQUEST(8, 0, 0x7c), REQUEST(8, 0, 0x7c, 1, 1, 0));
+    check(REQUEST(8, 0, 0x7c), REQUEST(8, 0, 0x7c, 1, 1, 0, 1));
     assert(default_layer_state == 8 && keymap_config.swap_lctl_lgui && !keymap_config.swap_rctl_rgui);
     assert(writes == before + 3);
+}
+
+static uint16_t os_key(uint16_t keycode, os_variant_t host) {
+    keyrecord_t press = {.event = {.pressed = true}}, release = {0};
+    detected = host;
+    registered = unregistered = KC_NO;
+    assert(!process_record_os_profile(keycode, &press));
+    // The release matches the press even when detection changes in between.
+    detected = host == OS_MACOS ? OS_WINDOWS : OS_MACOS;
+    assert(!process_record_os_profile(keycode, &release));
+    assert(unregistered == registered);
+    return registered;
+}
+
+static void test_os_keys(void) {
+    assert(os_key(WH1TEEND_OS_KEY_KEYCODE_BASE, OS_MACOS) == (QK_LGUI | KC_MINUS));
+    assert(os_key(WH1TEEND_OS_KEY_KEYCODE_BASE + 1, OS_IOS) == (QK_LGUI | KC_EQUAL));
+    assert(os_key(WH1TEEND_OS_KEY_KEYCODE_BASE + 1, OS_UNSURE) == (QK_LCTL | KC_EQUAL));
+    assert(os_key(WH1TEEND_OS_KEY_KEYCODE_BASE + 2, OS_LINUX) == (QK_LCTL | KC_Z));
+    assert(os_key(WH1TEEND_OS_KEY_KEYCODE_BASE + 3, OS_MACOS) == (QK_LGUI | QK_LSFT | KC_Z));
+    assert(os_key(WH1TEEND_OS_KEY_KEYCODE_BASE + 3, OS_WINDOWS) == (QK_LCTL | KC_Y));
+    assert(os_key(WH1TEEND_OS_KEY_KEYCODE_BASE + 3, OS_LINUX) == (QK_LCTL | QK_LSFT | KC_Z));
+    registered = unregistered = KC_NO;
+    // A stray release sends nothing; neighbouring keycodes pass through.
+    assert(!process_record_os_profile(WH1TEEND_OS_KEY_KEYCODE_BASE, &(keyrecord_t){0}) && unregistered == KC_NO);
+    assert(process_record_os_profile(WH1TEEND_OS_KEY_KEYCODE_BASE - 1, &(keyrecord_t){.event = {.pressed = true}}));
+    assert(process_record_os_profile(WH1TEEND_OS_KEY_KEYCODE_BASE + WH1TEEND_OS_KEY_COUNT, &(keyrecord_t){0}) && registered == KC_NO);
 }
 
 int main(void) {
@@ -185,6 +216,7 @@ int main(void) {
     memset(nv, 0x44, WH1TEEND_LAYER_META_BYTES);
     test_tap_hold();
     test_os_profile();
+    test_os_keys();
     for (unsigned i = 0; i < WH1TEEND_LAYER_META_BYTES; ++i) {
         assert(nv[i] == 0x44);
     }
