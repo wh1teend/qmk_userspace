@@ -2,12 +2,6 @@
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
-# users/ec11 split clone uses the bkboot layout constants.
-exports_files(
-    ["common/protocol_generated.h"],
-    visibility = ["//firmware/qmk/users/ec11:__pkg__"],
-)
-
 # The existing host fixtures supply the runtime declarations and implementations.
 genrule(
     name = "host_qmk_headers",
@@ -100,11 +94,31 @@ cc_test(
     deps = [":host_qmk_includes"],
 )
 
+cc_library(
+    name = "split_clone_core",
+    testonly = True,
+    # The test includes the core .c directly to reach its state.
+    textual_hdrs = [
+        "common/protocol_generated.h",
+        "split_clone/split_clone.h",
+        "split_clone/split_clone_core.c",
+    ],
+)
+
+cc_test(
+    name = "test_split_clone",
+    size = "small",
+    srcs = ["split_clone/tests/test_split_clone.c"],
+    copts = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-UNDEBUG"],
+    deps = [":split_clone_core"],
+)
+
 test_suite(
     name = "host_tests",
     tests = [
         ":test_boot_via",
         ":test_layer_meta",
+        ":test_split_clone",
         ":test_text_slots",
         ":test_typing_profiles",
     ],

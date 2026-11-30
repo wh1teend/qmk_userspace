@@ -3,25 +3,6 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
-    name = "split_clone_core",
-    testonly = True,
-    # The test includes the core .c directly to reach its state.
-    textual_hdrs = [
-        "split_clone.h",
-        "split_clone_core.c",
-        "//firmware/qmk/modules/wh1teend:common/protocol_generated.h",
-    ],
-)
-
-cc_test(
-    name = "test_split_clone",
-    size = "small",
-    srcs = ["tests/test_split_clone.c"],
-    copts = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-UNDEBUG"],
-    deps = [":split_clone_core"],
-)
-
-cc_library(
     name = "split_rpc_guard",
     testonly = True,
     hdrs = [

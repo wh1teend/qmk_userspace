@@ -6,6 +6,7 @@
         "wh1teend/text_slots",
         "wh1teend/layer_meta",
         "wh1teend/tap_hold",
-        "wh1teend/os_profile"
+        "wh1teend/os_profile",
+        "wh1teend/split_clone"
     ]
 }

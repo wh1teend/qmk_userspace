@@ -9,7 +9,6 @@ SRC += secure_toggle.c
 SRC += split_rpc_guard.c
 
 # Plain RP2040 UF2 firmware: QK_BOOT, Bootmagic and the VIA reboot all enter the
-# boot ROM drive. Split clone then copies this half's image to the other half.
-SRC += split_clone.c split_clone_core.c
-OPT_DEFS += -DSPLIT_CLONE_ENABLE -DWH1TEEND_BOOTSEL_VIA_ENABLE
+# boot ROM drive. The split_clone module then copies this half's image to the other half.
+OPT_DEFS += -DWH1TEEND_BOOTSEL_VIA_ENABLE
 DEFERRED_EXEC_ENABLE = yes

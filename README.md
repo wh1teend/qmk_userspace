@@ -22,7 +22,9 @@ The UF2 files land in `qmk_userspace/.build/`.
 
 ## Flashing both halves
 
-Plug in one half, enter its boot ROM drive (`QK_BOOT` on the keymap, Bootmagic, double-tap reset or the VIA reboot) and drop the UF2 on `RPI-RP2`. That is all: when the halves are connected, the half with USB compares its firmware image with the other half's (CRC-32 of the image) and, if they differ, streams it over the cable (`users/ec11/split_clone.c`). The other half stages it at flash offset `0x100000`, checks the CRC, that it was built for the same keyboard, and that the boot ROM could start it (stage 2 CRC, vector table), then copies it over its own firmware from RAM and resets. The other half drops off the link meanwhile.
+Plug in one half, enter its boot ROM drive (`QK_BOOT` on the keymap, Bootmagic, double-tap reset or the VIA reboot) and drop the UF2 on `RPI-RP2`. That is all: when the halves are connected, the half with USB compares its firmware image with the other half's (CRC-32 of the image) and, if they differ, streams it over the cable. The other half stages it at flash offset `0x100000`, checks the CRC, that it was built for the same keyboard, and that the boot ROM could start it (stage 2 CRC, vector table), then copies it over its own firmware from RAM and resets. The other half drops off the link meanwhile.
+
+This is the `wh1teend/split_clone` community module (`modules/wh1teend/split_clone/`): list it in a keymap's `modules`. It needs an RP2040 split keyboard whose flash at `0x100000`-`0x131000` is free (no wear-leveling store there), and firmware up to 196 KB; its `config.h` raises the split RPC buffer to 140 bytes.
 
 There is no bootloader behind that copy. If the other half loses power during the few seconds it takes, it will not boot until it is flashed through its own BOOT button. A half can only receive this way once it runs firmware with split clone, so the first time, flash both halves.
 

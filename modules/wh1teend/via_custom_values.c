@@ -48,7 +48,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             return;
         }
 #endif
-#ifdef SPLIT_CLONE_ENABLE
+#ifdef COMMUNITY_MODULE_SPLIT_CLONE_ENABLE
         if (split_clone_via_custom_value(data)) {
             return;
         }

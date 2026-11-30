@@ -11,7 +11,7 @@ bool layer_meta_via_custom_value(uint8_t *data);
 bool text_slots_via_custom_value(uint8_t *data);
 bool tap_hold_via_custom_value(uint8_t *data);
 bool os_profile_via_custom_value(uint8_t *data);
-// users/ec11/split_clone.c, split clone builds only.
+// split_clone/split_clone.c
 bool split_clone_via_custom_value(uint8_t *data);
 
 static inline uint16_t wh1teend_get_le16(const uint8_t *p) {

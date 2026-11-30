@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "split_clone.h"
-#include "../../modules/wh1teend/common/protocol_generated.h"
+#include "../common/protocol_generated.h"
 
 #define PAGE WH1TEEND_BKBOOT_PAGE_BYTES
 #define SECTOR WH1TEEND_BKBOOT_SECTOR_BYTES

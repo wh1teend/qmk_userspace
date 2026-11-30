@@ -1,16 +1,19 @@
 // Copyright 2026 wh1teend
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// QMK side of split clone (see split_clone.h) for plain RP2040 UF2 builds.
+// QMK community module side of split clone (see split_clone.h) for plain RP2040 UF2 builds.
 
 #include <string.h>
 #include QMK_KEYBOARD_H
+#include "community_modules.h"
 #include "transactions.h"
 #include "hardware/flash.h"
 #include "hardware/regs/addressmap.h"
 #include "hardware/sync.h"
 #include "split_clone.h"
-#include "../../modules/wh1teend/common/protocol_generated.h"
+#include "../common/protocol_generated.h"
+
+ASSERT_COMMUNITY_MODULES_MIN_API_VERSION(1, 0, 0);
 
 #define PAGE WH1TEEND_BKBOOT_PAGE_BYTES
 #define SECTOR WH1TEEND_BKBOOT_SECTOR_BYTES
@@ -51,7 +54,7 @@ uint32_t clone_now_ms(void) {
 }
 
 bool clone_rpc(const split_clone_req_t *req, uint8_t req_len, split_clone_reply_t *reply) {
-    return transaction_rpc_exec(RPC_ID_USER_SPLIT_CLONE, req_len, req, sizeof *reply, reply);
+    return transaction_rpc_exec(RPC_ID_SPLIT_CLONE, req_len, req, sizeof *reply, reply);
 }
 
 // The running build's image, as the linker laid it out (RP2040_FLASH_TIMECRIT.ld).
@@ -145,12 +148,12 @@ static void rpc_handler(uint8_t in_len, const void *in_data, uint8_t out_len, vo
     memcpy(out_data, &reply, sizeof reply);
 }
 
-void split_clone_init(void) {
+void keyboard_post_init_split_clone(void) {
     clone_image_id(); // measure and hash once here, not inside the first RPC
-    transaction_register_rpc(RPC_ID_USER_SPLIT_CLONE, rpc_handler);
+    transaction_register_rpc(RPC_ID_SPLIT_CLONE, rpc_handler);
 }
 
-void split_clone_task(void) {
+void housekeeping_task_split_clone(void) {
     if (is_keyboard_master()) {
         split_clone_tx_task();
     } else {

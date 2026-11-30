@@ -10,7 +10,8 @@
 // no bootloader in between: losing power during that copy leaves the half
 // without firmware until it is flashed through its BOOT button.
 //
-// The core below is platform-free; split_clone.c supplies the QMK glue.
+// The core below is platform-free; split_clone.c supplies the QMK module glue
+// (keyboard_post_init and housekeeping_task hooks).
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -92,8 +93,5 @@ void split_clone_tx_report(uint8_t page, uint8_t out[SPLIT_CLONE_REPORT_BYTES]);
 // Run the sender again from the version probe.
 void split_clone_tx_restart(void);
 
-// QMK glue (split_clone.c): register the RPC, then run one step per main-loop pass.
-void split_clone_init(void);
-void split_clone_task(void);
 // VIA GET reports the sender state; SET with 1 restarts it on the USB half.
 bool split_clone_via_custom_value(uint8_t *data);
