@@ -141,6 +141,14 @@ split clone, so the first such release goes to both halves separately. If the
 other half loses power mid-install, bkboot there waits for a USB update; plug
 that half in and update it from the configurator.
 
+Split transactions have fixed numbers (`split_transaction_ids.h`, adapted from
+[Quentin LEBASTARD's table](https://github.com/bstiq/qmk_userspace_bstiq/blob/main/modules/bastardkb/argos/split_transaction_ids.h)),
+so turning a split feature on or off no longer renumbers the link and cuts
+split clone off. The firmware that introduces the fixed table still renumbers
+it once: flash both halves over USB for that release. A transaction only one
+half's build has is still unanswered by the other, so a build that enables a
+new split feature should also reach the other half by USB.
+
 Stock QMK's split RPC target copies request lengths and transaction ids from
 the link without bounds checks. `split_rpc_guard.c` replaces those two target
 callbacks before the split link starts, so a malformed RPC on the TRRS cable is
