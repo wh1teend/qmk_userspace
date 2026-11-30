@@ -11,9 +11,6 @@
 #include QMK_KEYBOARD_H
 #include "secure.h"
 #include "transactions.h"
-#ifdef BKBOOT_ENABLE
-#    include "split_clone.h"
-#endif
 
 #define TOGGLE_ROW_A 0
 #define TOGGLE_COL_A 0
@@ -42,9 +39,6 @@ static void fx_rpc_handler(uint8_t in_len, const void *in_data, uint8_t out_len,
 
 void keyboard_post_init_user(void) {
     transaction_register_rpc(RPC_ID_USER_SECURE_FX, fx_rpc_handler);
-#ifdef BKBOOT_ENABLE
-    split_clone_init();
-#endif
 }
 
 bool secure_hook_user(secure_status_t status) {
@@ -62,9 +56,6 @@ void housekeeping_task_user(void) {
     if (fx_to_send != FX_NONE && is_keyboard_master() && transaction_rpc_send(RPC_ID_USER_SECURE_FX, 1, &fx_to_send)) {
         fx_to_send = FX_NONE;
     }
-#ifdef BKBOOT_ENABLE
-    split_clone_task();
-#endif
 }
 
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {

@@ -34,6 +34,23 @@ static void boot_via_custom_value(uint8_t *data) {
 }
 #endif
 
+#ifdef COMMUNITY_MODULE_SPLIT_CLONE_ENABLE
+#    include "keyboard.h"
+#    include "split_clone/split_clone.h"
+
+// GET reports the sender state (page in the first value byte); SET with 1
+// restarts it on the USB half.
+static void split_clone_via_custom_value(uint8_t *data) {
+    if (data[0] == WH1TEEND_VIA_GET_CUSTOM) {
+        split_clone_tx_report(data[3], data + 3);
+    } else if (data[0] == WH1TEEND_VIA_SET_CUSTOM && data[3] == 1 && is_keyboard_master()) {
+        split_clone_tx_restart();
+    } else {
+        data[0] = WH1TEEND_VIA_UNHANDLED;
+    }
+}
+#endif
+
 _Static_assert(RAW_EPSIZE == WH1TEEND_REPORT_SIZE, "Custom values require a full raw HID report");
 _Static_assert(id_custom_channel == WH1TEEND_VIA_CUSTOM_CHANNEL && id_custom_get_value == WH1TEEND_VIA_GET_CUSTOM && id_custom_set_value == WH1TEEND_VIA_SET_CUSTOM && id_unhandled == WH1TEEND_VIA_UNHANDLED, "QMK VIA custom header changed");
 
@@ -48,8 +65,9 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             return;
         }
 #endif
-#ifdef BKBOOT_ENABLE
-        if (split_clone_via_custom_value(data)) {
+#ifdef COMMUNITY_MODULE_SPLIT_CLONE_ENABLE
+        if (data[2] == WH1TEEND_SPLIT_CLONE_VIA_VALUE) {
+            split_clone_via_custom_value(data);
             return;
         }
 #endif

@@ -51,10 +51,12 @@ Install `charybdis-$size-first-install.uf2` once on each half: hold BOOT while p
 ## Signed ec11 firmware (RP2040)
 
 The `ec11` builds for Charybdis 3x6 and 3x5 `splinktegrated_rev1` are **bkboot apps**,
-not standalone UF2s. The app starts at `0x10010000`, occupies at most 192 KiB,
-and uses the installed bootloader's stage 2. Its signed header is provisioned
-at `0x10040000`. Argos retains its existing 256 KiB of settings storage starting
-at `0x101C0000`.
+not standalone UF2s. That comes from the `wh1teend/bkboot` community module
+(`modules/wh1teend/bkboot/`), not from the `ec11` userspace: any RP2040 keymap
+that lists it becomes a bkboot app. The app starts at `0x10010000`, occupies at
+most 192 KiB, and uses the installed bootloader's stage 2. Its signed header is
+provisioned at `0x10040000`. Argos retains its existing 256 KiB of settings
+storage starting at `0x101C0000`.
 
 ### Build and verify
 
@@ -127,29 +129,33 @@ script exits, so another run's key and bootloaders cannot verify those packages.
 
 ### Updating both halves
 
-Update only the half with USB. On its next start it asks the other half for its
-installed version over the split link (`split_clone.c`); if that one is older,
-it streams its own signed header and image there. The other half stages the
+Update only the half with USB. Split clone is the community module
+[wh1teend/qmk_split_clone](https://github.com/wh1teend/qmk_split_clone)
+(submodule at `modules/wh1teend/split_clone/`); `wh1teend/bkboot` plugs in its
+image adapter (`split_clone_bkboot.c`). On start, the USB half asks the other
+half for its installed version over the split link; if that one is older, it
+streams its own signed header and image there. The other half stages the
 package at flash offset `0x100000` (outside the app and settings) and reboots
 into bkboot, which checks signature, board, half and rollback floor and installs
 it exactly like a USB update. Nothing is sent when the versions match, the other
 half is newer, or its firmware has no split clone (it gives up after 20 seconds).
 The other half drops off the link for a few seconds while it erases and installs.
+Both halves pulse blue meanwhile, green when it is done, red when it failed.
 
 A half can only receive this way once it already runs bkboot and firmware with
-split clone, so the first such release goes to both halves separately. If the
-other half loses power mid-install, bkboot there waits for a USB update; plug
-that half in and update it from the configurator.
+the same split clone protocol, so the first such release goes to both halves
+separately. If the other half loses power mid-install, bkboot there waits for a
+USB update; plug that half in and update it from the configurator.
 
-Split transactions have fixed numbers (`split_transaction_ids.h`, adapted from
+The `ec11` keymaps give split transactions fixed numbers (`users/ec11/split_transaction_ids.h`, adapted from
 [Quentin LEBASTARD's table](https://github.com/bstiq/qmk_userspace_bstiq/blob/main/modules/bastardkb/argos/split_transaction_ids.h)),
-so turning a split feature on or off no longer renumbers the link and cuts
-split clone off. The firmware that introduces the fixed table still renumbers
-it once: flash both halves over USB for that release. A transaction only one
-half's build has is still unanswered by the other, so a build that enables a
-new split feature should also reach the other half by USB.
+so turning a split feature on or off does not renumber the link; split clone
+pins its own transaction (30) either way. The firmware that introduces the fixed
+table still renumbers it once: flash both halves over USB for that release. A
+transaction only one half's build has is still unanswered by the other, so a
+build that enables a new split feature should also reach the other half by USB.
 
 Stock QMK's split RPC target copies request lengths and transaction ids from
-the link without bounds checks. `split_rpc_guard.c` replaces those two target
+the link without bounds checks. The split clone module replaces those two target
 callbacks before the split link starts, so a malformed RPC on the TRRS cable is
 dropped instead of overrunning the shared buffers.
