@@ -23,20 +23,28 @@ async function main() {
     const output = await mkdtemp(join(root, 'DEV-'));
     const build = await mkdtemp(join(tmpdir(), 'bkboot-build-'));
     try {
-        for (const size of ['3x6', '3x5']) {
+        const targets = JSON.parse(await readFile(join(userspace, 'bkboot-targets.json'), 'utf8'));
+        const bootloaders = new Map();
+        let built = 0;
+        for (const { keyboard, keymap } of targets) {
+            const target = `${keyboard.replaceAll('/', '_')}_${keymap}`;
+            // Only what build-bkboot.sh (or a single qmk compile) left in .build.
+            const image = await readFile(join(userspace, '.build', `${target}.bin`)).catch(() => null);
+            if (!image) continue;
             // The board, not the keymap: any keymap built for it installs through the same bkboot.
-            const boardId = `bastardkb/charybdis/${size}/splinktegrated_rev1`;
-            const target = `${boardId.replaceAll('/', '_')}_ec11`;
-            const image = await readFile(join(userspace, '.build', `${target}.bin`));
+            const boardId = keyboard;
+            if (!bootloaders.has(boardId)) {
+                const profile = join(build, String(bootloaders.size));
+                cmake('-S', resolve(bkboot), '-B', profile, `-DPICO_SDK_PATH=${resolve(sdk)}`,
+                    `-DBKBOOT_BOARD_ID=${boardId}`, '-DBKBOOT_HALF=0', '-DBKBOOT_APP_REGION_END=0x101C0000',
+                    `-DBKBOOT_PUBLIC_KEY_HEX=${publicHex}`);
+                cmake('--build', profile, '--parallel');
+                bootloaders.set(boardId, await readFile(join(profile, 'bkboot.uf2')));
+            }
+            const bootloader = bootloaders.get(boardId);
             const firmware = signFirmware(image, { boardId, half: 'any', version: 1, privateKey });
             // Same key, newer version: sent to one half after first-install, split clone carries it to the other.
             const update = signFirmware(image, { boardId, half: 'any', version: 2, privateKey });
-            const profile = join(build, size);
-            cmake('-S', resolve(bkboot), '-B', profile, `-DPICO_SDK_PATH=${resolve(sdk)}`,
-                `-DBKBOOT_BOARD_ID=${boardId}`, '-DBKBOOT_HALF=0', '-DBKBOOT_APP_REGION_END=0x101C0000',
-                `-DBKBOOT_PUBLIC_KEY_HEX=${publicHex}`);
-            cmake('--build', profile, '--parallel');
-            const bootloader = await readFile(join(profile, 'bkboot.uf2'));
             const stem = join(output, `DEV-${target}`);
             await writeFile(`${stem}-bkboot.uf2`, bootloader);
             await writeFile(`${stem}.bkfw`, firmware);
@@ -48,7 +56,9 @@ async function main() {
             if (escape) {
                 await writeFile(`${stem}-escape-v3.bkfw`, signFirmware(escape, { boardId, half: 'any', version: 3, privateKey }));
             }
+            built++;
         }
+        if (!built) throw new Error('No bkboot-targets.json build in .build; run build-bkboot.sh first');
         await writeFile(join(output, 'DEV-public-key.hex'), `${publicHex}\n`);
         console.log(`DEV artifacts (never distribute): ${output}`);
     } catch (error) {

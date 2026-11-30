@@ -1,0 +1,16 @@
+[
+    { "keyboard": "bastardkb/charybdis/3x5/splinktegrated_rev1", "keymap": "ec11", "modelId": "charybdis-3x5", "model": "Charybdis Nano (3×5) · EC11" },
+    { "keyboard": "bastardkb/charybdis/3x5/splinktegrated_rev1", "keymap": "vendor", "modelId": "charybdis-3x5", "model": "Charybdis Nano (3×5)" },
+    { "keyboard": "bastardkb/charybdis/3x5_left/splinktegrated_rev1", "keymap": "vendor", "modelId": "charybdis-3x5", "model": "Charybdis Nano (3×5) · trackball left" },
+    { "keyboard": "bastardkb/charybdis/3x6/splinktegrated_rev1", "keymap": "ec11", "modelId": "charybdis-3x6", "model": "Charybdis Mini (3×6) · EC11" },
+    { "keyboard": "bastardkb/charybdis/3x6/splinktegrated_rev1", "keymap": "vendor", "modelId": "charybdis-3x6", "model": "Charybdis Mini (3×6)" },
+    { "keyboard": "bastardkb/charybdis/3x6_left/splinktegrated_rev1", "keymap": "vendor", "modelId": "charybdis-3x6", "model": "Charybdis Mini (3×6) · trackball left" },
+    { "keyboard": "bastardkb/charybdis/4x6/splinktegrated_rev1", "keymap": "vendor", "modelId": "charybdis-4x6", "model": "Charybdis (4×6)" },
+    { "keyboard": "bastardkb/charybdis/4x6_left/splinktegrated_rev1", "keymap": "vendor", "modelId": "charybdis-4x6", "model": "Charybdis (4×6) · trackball left" },
+    { "keyboard": "bastardkb/dilemma/3x5_2", "keymap": "vendor", "modelId": "dilemma-3x5_2", "model": "Dilemma (3×5+2)" },
+    { "keyboard": "bastardkb/dilemma/3x5_3", "keymap": "vendor", "modelId": "dilemma-3x5_3", "model": "Dilemma (3×5+3)" },
+    { "keyboard": "bastardkb/dilemma/3x5_3_procyon", "keymap": "vendor", "modelId": "dilemma-3x5_3_procyon", "model": "Dilemma (3×5+3) · Procyon" },
+    { "keyboard": "bastardkb/dilemma/3x5_3_trackball", "keymap": "vendor", "modelId": "dilemma-3x5_3_trackball", "model": "Dilemma (3×5+3) · trackball" },
+    { "keyboard": "bastardkb/dilemma/4x6_4", "keymap": "vendor", "modelId": "dilemma-4x6_4", "model": "Dilemma Max (4×6+4)" },
+    { "keyboard": "bastardkb/dilemma/4x6_4_procyon", "keymap": "vendor", "modelId": "dilemma-4x6_4_procyon", "model": "Dilemma Max (4×6+4) · Procyon" }
+]

@@ -40,7 +40,7 @@ board=bastardkb/charybdis/$size/splinktegrated_rev1
 cmake -S kbboot -B build-bkboot-$size -DPICO_SDK_PATH="$PWD/pico-sdk" -DBKBOOT_BOARD_ID="$board" \
     -DBKBOOT_HALF=0 -DBKBOOT_APP_REGION_END=0x101C0000 -DBKBOOT_PUBLIC_KEY_HEX="$pub"
 cmake --build build-bkboot-$size --parallel
-QMK_BUILD_CHECKOUT="$PWD/qmk" sh qmk_userspace/build-ec11.sh
+QMK_BUILD_CHECKOUT="$PWD/qmk" sh qmk_userspace/build-bkboot.sh
 BKBOOT_SIGNING_KEY="$(cat ~/.bkboot/owner.pem)" node qmk_userspace/scripts/sign-firmware.mjs \
     qmk_userspace/.build/bastardkb_charybdis_${size}_splinktegrated_rev1_ec11.bin charybdis-$size-v1.bkfw "$board" any 1
 node qmk_userspace/scripts/combine-firmware.mjs build-bkboot-$size/bkboot.uf2 charybdis-$size-v1.bkfw charybdis-$size-first-install.uf2

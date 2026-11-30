@@ -2,7 +2,7 @@ language: c
 
 tasks:
   build:
-    command: ['sh', 'build-ec11.sh']
+    command: ['sh', 'build-bkboot.sh']
     options:
       # The external QMK checkout and SDK are not workspace inputs.
       cache: false
