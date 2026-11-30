@@ -4,6 +4,50 @@ This is the QMK Userspace for the Bastard Keyboards keymaps.
 
 You can read how to compile your own keymap on the official docs here: [https://docs.bastardkb.com/fw/compile-firmware.html](https://docs.bastardkb.com/fw/compile-firmware.html).
 
+This fork adds the Charybdis 3x6 and 3x5 `ec11` firmware: text slots, layer metadata, tap-hold and host OS profiles over VIA, and signed updates through [bkboot](https://github.com/wh1teend/bkboot). The [configurator](https://github.com/wh1teend/bastardkb-configurator) edits and flashes it from the browser. Licensed under [GPL-2.0-or-later](LICENSE), like QMK.
+
+## Build it with your own key
+
+> **Read first:** bkboot installs only packages signed with the key it was built with. With your own key, official `.bkfw` updates will not install, and the other way round. After bkboot is installed, the RP2040 boot ROM is reachable only through the physical BOOT button (or SWD). If your controller's BOOT button is covered (e.g. a Splinky under an Elite-C holder), going back to other firmware needs an escape app signed by the same key (see below).
+
+You need ARM GNU Embedded GCC 8.5 with binutils, the QMK CLI, CMake 3.18+ and a current Node.js (releases use 26). Fetch the sources at the commits releases use:
+
+```sh
+git clone --recursive https://github.com/wh1teend/qmk_userspace
+git clone https://github.com/wh1teend/bkboot
+git clone https://github.com/bastardkb/bastardkb-qmk qmk
+git -C qmk checkout --detach 70912524452a217d056f22658713e3932a1f016b
+git -C qmk submodule update --init --recursive
+git clone -b 1.5.1 --recursive https://github.com/raspberrypi/pico-sdk
+```
+
+For a given release, also run `git -C qmk_userspace checkout fw-v<N>` and `git -C bkboot checkout fw-v<N>`.
+
+Create an Ed25519 key once and keep it outside every repository (or in a secret manager). Anyone holding it can sign firmware for boards that trust it, and losing it means boards with a covered BOOT button can no longer be updated, so back it up somewhere offline. The command below never replaces an existing key:
+
+```sh
+mkdir -p ~/.bkboot
+# Skips an existing key; the "wx" flag also refuses to overwrite one created meanwhile.
+[ -e ~/.bkboot/owner.pem ] || node -e 'const c = require("crypto"); require("fs").writeFileSync(process.argv[1], c.generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }), { flag: "wx", mode: 0o600 })' ~/.bkboot/owner.pem
+pub=$(node -e 'const c = require("crypto"); console.log(Buffer.from(c.createPublicKey(require("fs").readFileSync(process.argv[1])).export({ format: "jwk" }).x, "base64url").toString("hex"))' ~/.bkboot/owner.pem)
+```
+
+Build bkboot with that public key, then the firmware, then sign and combine (repeat with `3x5` for the Charybdis Nano):
+
+```sh
+size=3x6
+board=bastardkb/charybdis/$size/splinktegrated_rev1:ec11
+cmake -S bkboot -B build-bkboot-$size -DPICO_SDK_PATH="$PWD/pico-sdk" -DBKBOOT_BOARD_ID="$board" \
+    -DBKBOOT_HALF=0 -DBKBOOT_APP_REGION_END=0x101C0000 -DBKBOOT_PUBLIC_KEY_HEX="$pub"
+cmake --build build-bkboot-$size --parallel
+QMK_BUILD_CHECKOUT="$PWD/qmk" sh qmk_userspace/build-ec11.sh
+BKBOOT_SIGNING_KEY="$(cat ~/.bkboot/owner.pem)" node qmk_userspace/scripts/sign-firmware.mjs \
+    qmk_userspace/.build/bastardkb_charybdis_${size}_splinktegrated_rev1_ec11.bin charybdis-$size-v1.bkfw "$board" any 1
+node qmk_userspace/scripts/combine-firmware.mjs build-bkboot-$size/bkboot.uf2 charybdis-$size-v1.bkfw charybdis-$size-first-install.uf2
+```
+
+Install `charybdis-$size-first-install.uf2` once on each half: hold BOOT while plugging it in and write it with the configurator's Firmware page or `picotool load -v` (not a Finder copy). Later updates are a `.bkfw` signed with a higher version number, uploaded on the Firmware page to the USB half; the other half follows over the TRRS cable.
+
 ## Signed ec11 firmware (RP2040)
 
 The `ec11` builds for Charybdis 3x6 and 3x5 `splinktegrated_rev1` are **bkboot apps**,
@@ -51,7 +95,7 @@ board=bastardkb/charybdis/3x6/splinktegrated_rev1:ec11
 BKBOOT_SIGNING_KEY='op://<vault>/<item>/<PEM-field>' op run -- \
     node scripts/sign-firmware.mjs \
     .build/bastardkb_charybdis_3x6_splinktegrated_rev1_ec11.bin update.bkfw "$board" any 1
-node scripts/combine-firmware.mjs path/to/bkboot.uf2 update.bkfw first-install.uf2
+node scripts/combine-firmware.mjs path/to/bkboot.uf2 update.bkfw first-install.uf2   # bkboot.uf2 from github.com/wh1teend/bkboot
 ```
 
 Use the matching board ID and binary for 3x5. The signing tool expects the PEM
